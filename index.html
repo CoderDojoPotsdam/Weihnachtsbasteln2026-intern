@@ -1,0 +1,1161 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Open+Sans:wght@400;700&display=swap">
+<title>Rentier-Werkstatt</title>
+<style>
+/* Layout: three panes like Scratch. Blocks left, scripts in the middle, stage right. Colour only on blocks. */
+:root{
+  --ui:"Open Sans",system-ui,"Segoe UI",sans-serif;
+  --bg:#ffffff; --pane:#f7f8f9; --ink:#2b2f33; --muted:#6a7178; --line:#d7dbdf; --dot:#dde1e5; --stage:#ffffff; --table:#e4e7ea;
+  --ev:#ffbf00; --mv:#3373cc; --led:#c9382f; --snd:#b340b3; --ctl:#a86200;
+  --go:#2a9d4a; --stop:#d23b33;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#1c2125; --pane:#22282d; --ink:#e7eaed; --muted:#9aa3ab; --line:#363f47; --dot:#313940; --stage:#2a3239; --table:#3a444d;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#1c2125; --pane:#22282d; --ink:#e7eaed; --muted:#9aa3ab; --line:#363f47; --dot:#313940; --stage:#2a3239; --table:#3a444d;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.4 var(--ui)}
+button,select,input{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--mv);outline-offset:2px}
+[hidden]{display:none !important}
+
+.app{height:100%;display:grid;grid-template-rows:auto minmax(0,1fr)}
+.bar{display:flex;align-items:center;gap:8px;padding:0 12px;height:44px;border-bottom:1px solid var(--line)}
+.ib{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:32px;min-width:32px;padding:0 8px;background:var(--bg);border:1px solid var(--line);border-radius:6px}
+.ib svg{width:18px;height:18px;fill:currentColor}
+.ib:disabled{opacity:.4;cursor:default}
+.ib.txt{padding:0 10px;font-size:13px}
+#sendMsg{font-size:13px;color:var(--muted);text-align:right;margin-left:auto}
+#send{font-weight:700}
+
+.main{display:grid;grid-template-columns:296px minmax(0,1fr) 396px;min-height:0}
+.pal{background:var(--pane);border-right:1px solid var(--line);padding:10px 12px 24px;overflow:auto;display:flex;flex-direction:column;align-items:flex-start;gap:9px}
+.pal h2{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:8px 0 0}
+.pal h2:first-child{margin-top:0}
+.pal.del{background:color-mix(in srgb,var(--stop) 14%,var(--pane))}
+.pal input,.pal select{pointer-events:none}
+
+.mid{display:grid;grid-template-rows:auto minmax(0,1fr);min-width:0;min-height:0}
+.tabs{display:flex;align-items:stretch;gap:2px;padding:0 8px;border-bottom:1px solid var(--line);overflow-x:auto}
+.tab{background:none;border:0;border-bottom:3px solid transparent;padding:10px 10px 7px;font-weight:700;color:var(--muted);white-space:nowrap}
+.tab[aria-selected="true"]{color:var(--ink);border-bottom-color:var(--ev)}
+.tabs .ib{align-self:center;height:28px;min-width:28px;border-color:transparent}
+.tabs .gap{flex:1}
+.wswrap{position:relative;overflow:auto;background:var(--pane)}
+.ws{position:relative;min-width:100%;min-height:100%;background-image:radial-gradient(var(--dot) 1.2px,transparent 1.3px);background-size:24px 24px}
+
+.right{border-left:1px solid var(--line);padding:8px 10px;display:flex;flex-direction:column;gap:8px;min-width:0;overflow:auto}
+.sc{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+#ctl.held{background:color-mix(in srgb,var(--stop) 16%,var(--bg));border-color:var(--stop)}
+.sc .sp{flex:1}
+#play svg{fill:var(--go)} #stop svg{fill:var(--stop)}
+#play[aria-pressed="true"]{background:color-mix(in srgb,var(--go) 18%,var(--bg));border-color:var(--go)}
+.stage{position:relative;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--stage)}
+.stage svg{display:block;width:100%;height:auto}
+.mon{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.mon b{color:var(--ink)}
+
+/* blocks */
+.list{display:flex;flex-direction:column;align-items:flex-start}
+.script{position:absolute}
+.blk{position:relative;width:max-content;color:#fff;font:700 13.5px/1 var(--ui);border-radius:4px;background:var(--b);box-shadow:inset 0 0 0 1px rgba(0,0,0,.22);cursor:grab;touch-action:none;-webkit-user-select:none;user-select:none}
+.blk.ev{--b:var(--ev);color:#3d2d00} .blk.mv{--b:var(--mv)} .blk.led{--b:var(--led)} .blk.snd{--b:var(--snd)} .blk.ctl{--b:var(--ctl)}
+.blk::after,.blk.c>.row::after{content:"";position:absolute;left:12px;bottom:-5px;width:20px;height:5px;background:var(--b);border-radius:0 0 4px 4px;box-shadow:inset 0 -1px 0 rgba(0,0,0,.22),inset 1px 0 0 rgba(0,0,0,.22),inset -1px 0 0 rgba(0,0,0,.22);z-index:1}
+.blk.c>.row{position:relative}
+.blk.c>.row::after{left:26px}
+.blk.term::after{display:none}
+.blk.hat{border-radius:16px 16px 4px 4px}
+.row{display:flex;align-items:center;gap:6px;min-height:36px;padding:6px 10px;white-space:nowrap}
+.hat>.row{min-height:40px;padding-top:9px}
+.mouth{margin-left:14px;min-height:30px;padding-bottom:5px;background:var(--pane);border-radius:4px 0 0 4px;box-shadow:inset 1px 0 0 rgba(0,0,0,.22),inset 0 1px 0 rgba(0,0,0,.22),inset 0 -1px 0 rgba(0,0,0,.22)}
+.foot{height:14px}
+.blk input,.blk select{border:0;border-radius:11px;background:#fff;color:#2b2f33;font:700 13px/1 var(--ui);height:22px;padding:0 6px;text-align:center;min-width:26px}
+.blk select{text-align:left;max-width:9.5em;padding-right:2px}
+.ghost{position:fixed;z-index:100;pointer-events:none;opacity:.93;filter:drop-shadow(0 4px 5px rgba(0,0,0,.28))}
+.ghost .blk{cursor:grabbing}
+.ind{position:fixed;z-index:99;height:5px;width:120px;border-radius:3px;background:var(--ink);opacity:.5;pointer-events:none}
+body.dragging{cursor:grabbing}
+
+/* servo calibration */
+.cal{position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.4);display:flex;align-items:flex-start;justify-content:center;padding:48px 16px;overflow:auto}
+.calbox{width:100%;max-width:500px;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:12px 16px 16px;display:flex;flex-direction:column;gap:10px;box-shadow:0 10px 30px rgba(0,0,0,.25)}
+.calhead{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.calhead h2{font-size:16px;margin:0}
+.cal h3{font-size:14px;margin:6px 0 0}
+.calhint{margin:0;font-size:13px;color:var(--muted)}
+.cal fieldset{border:0;margin:0;padding:0;display:flex;flex-direction:column;gap:10px;min-width:0}
+.cal fieldset:disabled{opacity:.45}
+.calrow{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.calend{justify-content:space-between;margin-top:6px}
+#calMsg{font-size:13px;color:var(--muted)}
+#calSave{font-weight:700;border-color:var(--go)}
+.calf{display:flex;align-items:center;gap:10px}
+.calf input[type=range]{flex:1;min-width:0;accent-color:var(--mv)}
+.calf input[type=number]{width:5.5em;height:32px;border:1px solid var(--line);border-radius:6px;background:var(--bg);padding:0 6px;text-align:center}
+.calf .lab{width:3.6em;font-size:13px}
+.calf output{width:3.2em;text-align:right;font-variant-numeric:tabular-nums;font-weight:700}
+.calchk{display:flex;align-items:center;gap:8px;font-size:13px}
+
+/* melody editor */
+.mel{position:fixed;inset:0;z-index:50;background:var(--bg);display:flex;flex-direction:column}
+.melbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--line)}
+.melbar label{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--muted)}
+.melbar input,.melbar select{height:32px;border:1px solid var(--line);border-radius:6px;background:var(--bg);padding:0 8px}
+#melName{width:15em;max-width:100%}
+#melBpm{width:4.5em;text-align:center}
+.melbar .sp{flex:1}
+.file{position:relative;overflow:hidden}
+.file input{position:absolute;inset:0;opacity:0;cursor:pointer}
+#melMsg{font-size:13px;color:var(--stop)}
+.roll{flex:1;min-height:0;overflow:auto;display:flex;align-items:flex-start;background:var(--pane)}
+.keys{position:sticky;left:0;z-index:3;flex:none;width:46px;background:var(--bg);border-right:1px solid var(--line)}
+.keys div{height:16px;font-size:10.5px;line-height:16px;padding-left:6px;color:var(--muted);border-bottom:1px solid var(--line)}
+.keys .bk{background:#3a4046;color:#3a4046}
+.grid{position:relative;flex:none;cursor:crosshair;background-color:var(--bg);
+  background-image:linear-gradient(to right,var(--muted) 1px,transparent 1px),linear-gradient(to right,var(--line) 1px,transparent 1px),linear-gradient(to right,var(--dot) 1px,transparent 1px),linear-gradient(to bottom,var(--dot) 1px,transparent 1px);
+  background-size:256px 100%,64px 100%,16px 100%,100% 16px}
+.grid .bkrow{position:absolute;left:0;right:0;height:16px;background:rgba(120,130,140,.13);pointer-events:none}
+.note{position:absolute;height:15px;border-radius:3px;background:var(--snd);box-shadow:inset 0 0 0 1px rgba(0,0,0,.3)}
+.note.tmp{opacity:.6}
+.head{position:absolute;top:0;bottom:0;width:2px;background:var(--stop);pointer-events:none}
+
+@media (max-width:860px){
+  html,body{height:auto}
+  .app{height:auto;display:block}
+  .main{display:flex;flex-direction:column}
+  .right{order:1;border-left:0;border-bottom:1px solid var(--line);overflow:visible}
+  .stage{max-width:460px}
+  .pal{order:2;border-right:0;border-bottom:1px solid var(--line);flex-direction:row;flex-wrap:wrap;align-items:center;overflow:visible;padding-bottom:14px}
+  .pal h2{display:none}
+  .mid{order:3;height:78vh;min-height:440px}
+}
+@media (prefers-reduced-motion: reduce){*{transition:none !important}}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="bar">
+    <span id="sendMsg" role="status"></span>
+    <button class="ib txt" id="send" type="button"><svg viewBox="0 0 24 24"><path d="M11 3h2v10l3.5-3.5 1.4 1.4L12 16.8 6.1 10.9l1.4-1.4L11 13zM5 19h14v2H5z"/></svg>Auf den Pico</button>
+    <button class="ib" id="undo" type="button" aria-label="Rückgängig" title="Rückgängig" disabled><svg viewBox="0 0 24 24"><path d="M9 5 3 11l6 6v-4h5a4 4 0 0 1 0 8h-3v2h3a6 6 0 0 0 0-12H9z"/></svg></button>
+    <button class="ib txt" id="calSettings" type="button" title="Servo einstellen (Erwachsene)">Servo einstellen</button>
+    <button class="ib txt" id="reset" type="button">Beispiel laden</button>
+  </header>
+
+  <div class="main">
+    <aside class="pal" id="pal" aria-label="Blöcke"></aside>
+
+    <section class="mid">
+      <div class="tabs" id="tabs" role="tablist" aria-label="Modus"></div>
+      <div class="wswrap" id="wswrap"><div class="ws" id="ws"></div></div>
+    </section>
+
+    <aside class="right">
+      <div class="sc">
+        <button class="ib" id="play" type="button" aria-label="Starten" title="Starten" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M7 4v16l13-8z"/></svg></button>
+        <button class="ib" id="stop" type="button" aria-label="Anhalten" title="Anhalten"><svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/></svg></button>
+        <button class="ib" id="sound" type="button" aria-label="Ton" title="Ton" aria-pressed="false"><svg viewBox="0 0 24 24" id="sndIcon"></svg></button>
+        <span class="sp"></span>
+        <button class="ib txt" id="ctl" type="button" title="Steuerknopf am Rentier. Kurz drücken: stumm an oder aus. 1 Sekunde halten: aus.">Steuerknopf</button>
+        <button class="ib txt" id="next" type="button" title="Modus-Knopf am Rentier">Nächster Modus</button>
+      </div>
+      <div class="stage">
+        <svg id="stage" viewBox="-165 -186 330 230" role="img" aria-label="Vorschau: Rentier auf der Box">
+          <defs>
+            <radialGradient id="glow"><stop offset="0" stop-color="#ff6a4d" stop-opacity=".95"/><stop offset=".3" stop-color="#ff3b22" stop-opacity=".5"/><stop offset="1" stop-color="#ff2d1a" stop-opacity="0"/></radialGradient>
+          </defs>
+          <rect x="-165" y="30" width="330" height="14" fill="var(--table)"/>
+          <polygon points="-66,-27 66,-27 70,-20 -70,-20" fill="#ecd3a8" stroke="#8a6a3f" stroke-width=".8"/>
+          <line x1="-39.5" y1="-23.5" x2="39.5" y2="-23.5" stroke="#3a2c1a" stroke-width="2.4" stroke-linecap="round"/>
+          <g id="arm">
+            <!-- Schwarze 3D-Druck-Halterung, sitzt direkt auf der Servowelle (Drehpunkt 0,0) -->
+            <rect id="stick" x="-4.5" y="-83" width="9" height="87.5" rx="4.5" fill="#1d1d1f" stroke="#6b6f73" stroke-width=".6"/>
+            <g id="deer">
+              <path d="M 47.93 30.38 C 47.47 30.39 47.12 30.69 46.77 31.2 C 44.85 33.99 48.36 41.9 58.39 57.5 C 61.16 61.78 64.66 68.03 64.84 68.97 C 64.92 69.36 64.83 69.74 64.65 69.84 C 63.67 70.37 53.5 66.92 48.61 64.4 C 46.47 63.29 45.7 62.68 43.67 60.54 C 41.04 57.8 38.79 56.01 38.05 56.11 C 36.83 56.27 36.65 57.84 37.14 63.9 C 37.39 67 37.58 67.97 38.23 69.09 C 41.79 75.51 58.65 78.96 88.54 79.39 C 104.27 79.61 107.44 80.53 113.16 86.54 C 117.16 90.75 119.49 94.16 120.53 97.37 C 121.72 100.97 121.43 103.13 118.94 108.8 C 118.1 110.7 117.29 112.77 117.16 113.45 C 116.82 115.1 116.91 117.06 117.35 117.86 C 117.55 118.22 117.59 118.66 117.42 118.85 C 117.29 119.03 113.44 121.05 108.9 123.4 C 93.07 131.52 88.63 134.74 83.24 142.02 C 78.26 148.71 70.91 154.36 57.81 161.49 C 56.58 162.16 55.68 162.65 55.01 163 A 9.63 9.63 0 0 0 46.11 157.04 A 9.63 9.63 0 0 0 36.48 166.67 A 9.63 9.63 0 0 0 46.11 176.3 A 9.63 9.63 0 0 0 53.78 172.49 L 56 174.01 C 59.89 176.67 60.5 177.18 61.64 178.83 C 63.79 181.93 65.81 183.11 69.7 183.57 C 74.42 184.13 79.35 183.49 89.99 180.87 C 99.79 178.47 103.85 178.63 107.21 181.55 C 108.53 182.67 108.81 183.12 112 189.11 C 113.87 192.6 116.52 197.21 117.86 199.32 C 121.54 205.14 125.04 212.8 127.08 219.54 C 129.85 228.69 131.16 236.8 133.81 261 C 135.76 278.57 135.93 280.18 136.55 282.85 C 137.37 286.48 138.09 288.49 139.82 291.67 C 142.02 295.71 141.79 296.94 138.59 298.68 C 135.78 300.22 131.6 300.63 117.71 300.8 C 109.8 300.87 96.58 304.16 87.06 308.41 C 79.22 311.87 74 316.59 72.21 321.84 C 71.26 324.57 71.36 326.92 72.53 329.43 C 74.65 333.99 79.14 337.19 88.88 341.15 C 91.85 342.37 95.67 344.9 97.68 347.05 C 99.7 349.16 102.83 355.11 104.64 360.14 C 107.3 367.66 110.21 373.12 113.04 375.99 C 117.7 380.68 143.93 388.75 152.01 388 C 154.46 387.77 154.85 387.38 155.53 384.71 C 156.37 381.51 156.27 379.42 155.24 377.54 C 153.67 374.66 151.34 373.52 143.14 371.53 C 135.77 369.73 134.28 369.07 132.37 366.67 C 128.31 361.56 113.67 339.41 110.44 333.48 L 109.39 331.55 L 110.34 331.26 C 111.94 330.76 115.13 330.73 121.59 331.12 C 125.08 331.32 130.9 331.39 134.58 331.26 C 146.06 330.86 155.51 331.03 163.18 331.79 C 165.87 332.07 168.34 331.99 173.55 331.5 C 200.5 328.85 222.22 325.21 241.13 320.22 C 244.19 319.39 253.39 316.82 261.57 314.47 C 291.23 305.97 302.96 303.26 318.07 301.41 C 329.3 300.04 333.62 300.06 338.25 301.45 C 342.7 302.8 345.72 304.67 353.32 310.76 C 358.91 315.24 360.95 316.67 364.17 318.39 C 367.53 320.21 370.67 321.37 375.01 322.35 C 383.13 324.18 389.75 324.85 406.52 325.57 C 424.91 326.36 431.04 327.13 439.6 329.65 C 447.45 331.96 455.53 335.38 463.44 339.77 C 471.72 344.35 476.35 348.38 482.26 356.03 C 485 359.59 486.51 361.81 492.05 370.26 C 500.38 383.03 502.4 385.64 505.72 388.05 C 508.93 390.38 512.75 391.87 523.2 394.91 C 528.7 396.49 534.56 398.35 536.2 399.02 C 542.81 401.71 545.74 401.62 546.41 398.68 C 546.82 396.85 546.13 394.79 543.84 390.89 C 541.66 387.26 539.71 384.97 537.29 383.29 C 535.85 382.3 535.36 382.13 533.61 382.11 C 530.78 382.08 528.63 381.62 526.33 380.53 C 520.14 377.65 512.84 370.69 505.54 360.73 C 502.44 356.5 498.04 348.43 494.94 341.26 C 491.9 334.26 488.58 328.48 486.11 325.85 C 484.03 323.64 480.3 320.96 477.67 319.75 C 476.56 319.25 473.47 318.06 470.8 317.14 C 456.57 312.12 445.5 306.65 436.01 299.98 C 418.36 287.53 408.99 271.61 407.62 251.73 C 406.96 242.42 405.68 239.64 398.83 232.71 C 394.89 228.74 393.27 226.25 393.17 224.03 C 393.01 220.8 395.92 217.25 402.31 212.9 C 410.61 207.2 412.09 206 414.31 203.01 C 418.51 197.28 418.63 189.46 414.57 183.11 C 411.13 177.77 404.55 172.93 396.72 169.97 C 393.31 168.69 393.27 168.74 395.04 172.12 C 397.63 177 399.87 183.87 399.76 186.6 C 399.63 188.71 393.96 199.89 390.27 205.21 C 385.47 212.11 381.52 215.06 375.55 216.24 C 370.08 217.31 360.64 216.98 353.08 215.44 C 350.91 215.02 348.24 214.71 347.13 214.77 C 344.45 214.93 339.51 216.25 333.1 218.47 C 318.03 223.77 302.98 227.43 290.04 228.96 C 267.27 231.66 246.42 231.69 231.49 229.06 C 211.8 225.57 193.88 214.95 179.05 197.92 C 168.7 186.03 159.53 170.74 152.12 153.08 C 150.42 148.99 150.04 148.29 145.91 141.75 C 141.11 134.1 139.54 130.91 138.96 127.45 C 138.36 123.9 138.73 122.79 141.17 120.76 C 143.45 118.88 144.6 117.55 145.1 116.14 C 145.98 113.76 146.92 105.43 146.8 101.04 C 146.77 100.43 146.49 99.04 146.16 97.95 C 145.18 94.68 143.66 93.93 141.45 95.63 C 139.01 97.53 134.41 106.16 134.13 109.32 C 134.06 110.23 134 110.25 133.46 110.05 C 131.99 109.45 129.91 104.03 127.86 95.42 C 125.73 86.35 124.58 78.85 124.56 73.71 C 124.52 61.06 122.68 49.26 120.28 46.15 C 118.82 44.27 116.91 44.08 115.26 45.65 C 113.86 47.01 114.03 49.09 116.19 56.81 C 117.66 61.96 117.34 64.2 115 65.48 C 109.61 68.42 93.03 59.96 86.65 51 C 85.03 48.71 84.48 47.27 83.82 43.42 C 83.26 40.24 81.99 37.42 80.51 36.06 C 80.05 35.64 79.07 35.14 78.31 34.95 C 77.09 34.68 76.81 34.73 75.76 35.44 C 74.11 36.57 73.53 38.09 73.63 40.98 C 73.77 44.31 74.21 45.24 77.51 49.33 C 82.14 55.06 83.83 58.72 82.79 60.79 C 82.39 61.65 80.32 62.77 78.96 62.91 C 76.72 63.16 73.65 61.19 69.89 57.12 C 66.97 53.97 64.19 50.4 58.12 41.97 C 51.87 33.32 49.4 30.33 47.93 30.38 z" fill="#e9cfa3" stroke="#8a6a3f" stroke-width="3" stroke-linejoin="round"/>
+              <circle id="noseGlow" cx="46.11" cy="166.67" r="64" fill="url(#glow)" opacity="0"/>
+              <circle id="noseLed" cx="46.11" cy="166.67" r="6.84" fill="#6b241d" stroke="#8a6a3f" stroke-width="2"/>
+            </g>
+          </g>
+          <rect x="-70" y="-20" width="140" height="50" fill="#dcb984" stroke="#8a6a3f" stroke-width=".8"/>
+          <circle cx="-26" cy="3.5" r="11.5" fill="#3d362e"/>
+          <circle cx="26" cy="3.5" r="11.5" fill="#3d362e"/>
+          <ellipse cx="0" cy="17.5" rx="6.8" ry="2.7" fill="none" stroke="#8a6a3f" stroke-width=".7"/>
+        </svg>
+      </div>
+      <div class="mon" aria-live="off">
+        <span><b id="mMode">Modus 1</b></span>
+        <span>Winkel <b id="mW">0°</b></span>
+        <span>Nase <b id="mL">0 %</b></span>
+        <span id="mN"></span>
+        <span id="mM"></span>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<div class="cal" id="cal" hidden role="dialog" aria-modal="true" aria-labelledby="calTitle">
+  <div class="calbox">
+    <div class="calhead">
+      <h2 id="calTitle">Servo einstellen</h2>
+      <button class="ib" id="calClose" type="button" aria-label="Schließen" title="Schließen"><svg viewBox="0 0 24 24"><path d="m6.4 5 5.6 5.6L17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6l5.6-5.6L5 6.4z"/></svg></button>
+    </div>
+    <p class="calhint">Für Erwachsene, einmal pro Rentier. Die Werte werden nur auf dem angeschlossenen Pico gespeichert und bleiben beim Übertragen erhalten.</p>
+    <div class="calrow"><button class="ib txt" id="calConnect" type="button">Mit Pico verbinden</button><span id="calMsg" role="status"></span></div>
+    <fieldset id="calSet" disabled>
+      <h3>1. Mitte</h3>
+      <p class="calhint">Den Halter so aufstecken, dass er möglichst senkrecht steht. Den Rest hier ausgleichen, bis er genau senkrecht steht. 10 µs sind etwa 1°.</p>
+      <div class="calf">
+        <input type="range" id="calMid" min="1000" max="2000" step="5" aria-label="Mitte in Mikrosekunden">
+        <input type="number" id="calMidN" min="1000" max="2000" step="5" aria-label="Mitte in Mikrosekunden"><span>µs</span>
+      </div>
+      <label class="calchk"><input type="checkbox" id="calDir"> Spiegelverkehrt: Bei „Rechts“ geht der Halter nach links</label>
+      <h3>2. Anschläge</h3>
+      <p class="calhint">Rentier aufstecken. Den Regler langsam nach außen ziehen, bis ein Huf den Deckel berührt, dann ein paar Grad zurück.</p>
+      <div class="calf"><span class="lab">Links</span><input type="range" id="calMin" min="-60" max="0" step="1" aria-label="Linker Anschlag"><output id="calMinV"></output></div>
+      <div class="calf"><span class="lab">Rechts</span><input type="range" id="calMax" min="0" max="60" step="1" aria-label="Rechter Anschlag"><output id="calMaxV"></output></div>
+      <div class="calrow">
+        <button class="ib txt" id="calL" type="button">Links</button>
+        <button class="ib txt" id="calM" type="button">Mitte</button>
+        <button class="ib txt" id="calR" type="button">Rechts</button>
+        <button class="ib txt" id="calSwing" type="button">Probeschwenk</button>
+      </div>
+      <div class="calrow calend">
+        <button class="ib txt" id="calReset" type="button">Eigene Werte löschen</button>
+        <button class="ib txt" id="calSave" type="button">Auf diesem Pico speichern</button>
+      </div>
+    </fieldset>
+  </div>
+</div>
+
+<div class="mel" id="mel" hidden role="dialog" aria-label="Melodien">
+  <div class="melbar">
+    <select id="melSel" aria-label="Melodie"></select>
+    <input id="melName" type="text" maxlength="32" aria-label="Name" autocomplete="off">
+    <label>Tempo <input id="melBpm" type="text" inputmode="numeric" autocomplete="off"></label>
+    <label>Notenlänge
+      <select id="melLen"><option value="1">1/16</option><option value="2">1/8</option><option value="4" selected>1/4</option><option value="8">1/2</option><option value="16">1</option></select>
+    </label>
+    <button class="ib" id="melPlay" type="button" aria-label="Abspielen" title="Abspielen"><svg viewBox="0 0 24 24"><path d="M7 4v16l13-8z"/></svg></button>
+    <button class="ib txt" id="melNew" type="button">Neu</button>
+    <button class="ib txt" id="melDel" type="button">Löschen</button>
+    <label class="ib txt file">MIDI importieren<input id="melFile" type="file" accept=".mid,.midi,audio/midi"></label>
+    <select id="melTrack" aria-label="MIDI-Spur" hidden></select>
+    <span id="melMsg" role="status"></span>
+    <span class="sp"></span>
+    <button class="ib" id="melClose" type="button" aria-label="Schließen" title="Schließen"><svg viewBox="0 0 24 24"><path d="m6.4 5 5.6 5.6L17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6l5.6-5.6L5 6.4z"/></svg></button>
+  </div>
+  <div class="roll" id="roll"><div class="keys" id="keys"></div><div class="grid" id="grid"></div></div>
+</div>
+
+<script>
+(() => {
+'use strict';
+const $ = id => document.getElementById(id);
+
+/* ---------- Mechanik: an den echten Aufbau anpassen (MECHANIK.md) ---------- */
+const MECH = {
+  stab: 75,      // mm vom Servo-Drehpunkt bis zur Befestigung am Rentier
+  montage: -10,  // Stabwinkel, bei dem das Rentier waagerecht steht
+  min: -20,      // linker Anschlag in Grad (0 = Stab senkrecht)
+  max: 20,       // rechter Anschlag
+  tempo: 500,    // Servo-Geschwindigkeit in Grad pro Sekunde (nur Vorschau)
+  mitte_us: 1500,    // Servo-Puls in Mikrosekunden, bei dem der Stab senkrecht steht
+  us_pro_grad: 10.5, // Mikrosekunden pro Grad
+  richtung: 1        // -1, wenn der Servo spiegelverkehrt eingebaut ist
+};
+
+/* ---------- Blöcke ---------- */
+const CATS = [['ev','Ereignisse'],['mv','Bewegung'],['led','Nase'],['snd','Musik'],['ctl','Steuerung']];
+const DEFS = {
+  start:   {cat:'ev', hat:true, parts:['Wenn Modus startet']},
+  goto:    {cat:'mv', parts:['gehe auf',{k:'w',d:0,min:-90,max:90},'°']},
+  move:    {cat:'mv', parts:['bewege um',{k:'w',d:10,min:-180,max:180},'°']},
+  glide:   {cat:'mv', parts:['gleite in',{k:'s',d:1,min:0,max:60},'Sek. auf',{k:'w',d:15,min:-90,max:90},'°']},
+  led_on:  {cat:'led', parts:['schalte Nase an']},
+  led_off: {cat:'led', parts:['schalte Nase aus']},
+  led_set: {cat:'led', parts:['setze Nase auf',{k:'p',d:50,min:0,max:100},'%']},
+  led_fade:{cat:'led', parts:['blende Nase in',{k:'s',d:1,min:0,max:60},'Sek. auf',{k:'p',d:100,min:0,max:100},'%']},
+  play:    {cat:'snd', parts:['spiele Melodie',{k:'m',mel:true}]},
+  wait:    {cat:'ctl', parts:['warte',{k:'s',d:1,min:0,max:600},'Sek.']},
+  repeat:  {cat:'ctl', c:true, parts:['wiederhole',{k:'n',d:4,min:0,max:999,int:true},'mal']},
+  forever: {cat:'ctl', c:true, term:true, parts:['wiederhole fortlaufend']}
+};
+const clamp = (v,a,b) => Math.max(a,Math.min(b,v));
+const fmt = n => String(Math.round(n*100)/100).replace('.',',');
+const parseNum = s => Number(String(s).trim().replace(',','.'));
+
+/* ---------- Melodien ---------- */
+const LO=60, HI=84, ROWS=HI-LO+1, CW=16, RH=16, MAXSTEPS=1024;
+const SEMI={C:0,D:2,E:4,F:5,G:7,A:9,B:11};
+const NAMES=['C','Cis','D','Dis','E','F','Fis','G','Gis','A','Ais','H'];
+const isBlack = n => [1,3,6,8,10].includes(n%12);
+const freq = n => Math.round(440*Math.pow(2,(n-69)/12));
+const SONGSRC=[
+  ['Jingle Bells',200,4,'E5:1 E5:1 E5:2 E5:1 E5:1 E5:2 E5:1 G5:1 C5:1.5 D5:.5 E5:4 F5:1 F5:1 F5:1.5 F5:.5 F5:1 E5:1 E5:1 E5:.5 E5:.5 E5:1 D5:1 D5:1 E5:1 D5:2 G5:2 E5:1 E5:1 E5:2 E5:1 E5:1 E5:2 E5:1 G5:1 C5:1.5 D5:.5 E5:4 F5:1 F5:1 F5:1.5 F5:.5 F5:1 E5:1 E5:1 E5:.5 E5:.5 G5:1 G5:1 F5:1 D5:1 C5:4'],
+  ['O Tannenbaum',120,4,'G4:1 C5:.75 C5:.25 C5:1.5 D5:.5 E5:.75 E5:.25 E5:1.5 E5:.5 D5:.5 E5:.5 F5:1 B4:1 D5:1 C5:1'],
+  ['Morgen kommt der Weihnachtsmann',150,4,'C5:1 C5:1 G5:1 G5:1 A5:1 A5:1 G5:2 F5:1 F5:1 E5:1 E5:1 D5:1 D5:1 C5:2 G5:1 G5:1 F5:1 F5:1 E5:1 E5:1 D5:2 G5:1 G5:1 F5:1 F5:1 E5:1 E5:1 D5:2 C5:1 C5:1 G5:1 G5:1 A5:1 A5:1 G5:2 F5:1 F5:1 E5:1 E5:1 D5:1 D5:1 C5:2'],
+  ['Stille Nacht',90,2,'G4:1.5 A4:.5 G4:1 E4:3 G4:1.5 A4:.5 G4:1 E4:3 D5:2 D5:1 B4:3 C5:2 C5:1 G4:3 A4:2 A4:1 C5:1.5 B4:.5 A4:1 G4:1.5 A4:.5 G4:1 E4:3 A4:2 A4:1 C5:1.5 B4:.5 A4:1 G4:1.5 A4:.5 G4:1 E4:3 D5:2 D5:1 F5:1.5 D5:.5 B4:1 C5:3 E5:3 C5:1.5 G4:.5 E4:1 G4:1.5 F4:.5 D4:1 C4:5'],
+  ['We Wish You a Merry Christmas',160,4,'G4:1 C5:1 C5:.5 D5:.5 C5:.5 B4:.5 A4:1 A4:1 A4:1 D5:1 D5:.5 E5:.5 D5:.5 C5:.5 B4:1 G4:1 G4:1 E5:1 E5:.5 F5:.5 E5:.5 D5:.5 C5:1 A4:1 G4:.5 G4:.5 A4:1 D5:1 B4:1 C5:2']
+];
+function songNotes(str,mult){
+  let s=0; const out=[];
+  str.split(' ').forEach(x=>{
+    const p=x.split(':'), l=Math.round(Number(p[1])*mult);
+    if(p[0]!=='R') out.push({s,l,n:12*(Number(p[0].slice(-1))+1)+SEMI[p[0][0]]});
+    s+=l;
+  });
+  return out;
+}
+const melEnd = m => m.notes.reduce((a,n)=>Math.max(a,n.s+n.l),0);
+const melLen = m => Math.ceil(melEnd(m)/4)*4;
+
+/* ---------- Projekt ---------- */
+let nextId=0;
+const B = (t,a,body) => {
+  const d=DEFS[t], o={id:++nextId,t,a:{}};
+  d.parts.forEach(p=>{ if(typeof p!=='string') o.a[p.k]=p.mel?(project?project.melodies[0].id:'m1'):p.d; });
+  Object.assign(o.a,a||{});
+  if(d.c) o.body=body||[];
+  return o;
+};
+let project=null;
+function defaults(){
+  const melodies=SONGSRC.map((s,i)=>({id:'m'+(i+1),name:s[0],bpm:s[1],notes:songNotes(s[3],s[2])}));
+  const S=(x,y,...blocks)=>({x,y,blocks});
+  return {v:2,melodies,modes:[
+    {scripts:[
+      S(24,24,B('start'),B('forever',{},[B('glide',{s:.4,w:15}),B('glide',{s:.4,w:-15})])),
+      S(340,24,B('start'),B('forever',{},[B('led_on'),B('wait',{s:.2}),B('led_off'),B('wait',{s:.2})])),
+      S(24,230,B('start'),B('forever',{},[B('play',{m:'m1'}),B('wait',{s:1})]))
+    ]},
+    {scripts:[
+      S(24,24,B('start'),B('forever',{},[B('glide',{s:3,w:18}),B('wait',{s:1}),B('glide',{s:3,w:-18}),B('wait',{s:1})])),
+      S(340,24,B('start'),B('forever',{},[B('led_fade',{s:2,p:100}),B('led_fade',{s:2,p:5})])),
+      S(340,210,B('start'),B('forever',{},[B('play',{m:'m4'}),B('wait',{s:3})]))
+    ]},
+    {scripts:[
+      S(24,24,B('start'),B('goto',{w:0}),B('forever',{},[B('repeat',{n:3},[B('move',{w:8}),B('wait',{s:.15}),B('move',{w:-8}),B('wait',{s:.15})]),B('wait',{s:2})])),
+      S(340,24,B('start'),B('led_set',{p:100})),
+      S(340,130,B('start'),B('forever',{},[B('play',{m:'m2'}),B('wait',{s:2})]))
+    ]},
+    {scripts:[
+      S(24,24,B('start'),B('glide',{s:1,w:0})),
+      S(24,140,B('start'),B('forever',{},[B('led_fade',{s:.6,p:100}),B('led_fade',{s:.6,p:0}),B('wait',{s:.5})])),
+      S(340,24,B('start'),B('forever',{},[B('play',{m:'m3'}),B('wait',{s:2})]))
+    ]},
+    {scripts:[ S(24,24,B('start')) ]}
+  ]};
+}
+function sanitize(p){
+  try{
+    if(!p||!Array.isArray(p.modes)||!Array.isArray(p.melodies)) return null;
+    const mels=p.melodies.slice(0,24).map((m,i)=>({
+      id:String(m.id||('m'+(i+1))), name:(String(m.name||'').slice(0,32))||'Melodie', bpm:clamp(Math.round(Number(m.bpm))||120,30,300),
+      notes:(Array.isArray(m.notes)?m.notes:[]).map(n=>({s:Math.round(n.s),l:Math.round(n.l),n:Math.round(n.n)}))
+        .filter(n=>n.s>=0&&n.l>=1&&n.s+n.l<=MAXSTEPS&&n.n>=LO&&n.n<=HI)
+    }));
+    if(!mels.length) return null;
+    const ids=new Set(mels.map(m=>m.id));
+    if(ids.size!==mels.length) return null;
+    const blk=b=>{
+      const d=DEFS[b.t]; if(!d) throw 0;
+      const o={id:++nextId,t:b.t,a:{}};
+      d.parts.forEach(pt=>{
+        if(typeof pt==='string') return;
+        const raw=b.a?b.a[pt.k]:undefined;
+        if(pt.mel){ o.a[pt.k]=ids.has(String(raw))?String(raw):mels[0].id; return; }
+        let v=Number(raw); if(!isFinite(v)) v=pt.d;
+        v=clamp(v,pt.min,pt.max); o.a[pt.k]=pt.int?Math.round(v):v;
+      });
+      if(d.c) o.body=(Array.isArray(b.body)?b.body:[]).map(blk);
+      return o;
+    };
+    const modes=p.modes.slice(0,9).map(m=>({scripts:(Array.isArray(m.scripts)?m.scripts:[])
+      .filter(s=>Array.isArray(s.blocks)&&s.blocks.length)
+      .map(s=>({x:clamp(Math.round(Number(s.x))||0,0,6000),y:clamp(Math.round(Number(s.y))||0,0,6000),blocks:s.blocks.map(blk)}))}));
+    if(!modes.length) return null;
+    return {v:2,modes,melodies:mels};
+  }catch(e){ return null; }
+}
+const KEY='rentier-werkstatt-v2';
+function save(){ try{ localStorage.setItem(KEY,JSON.stringify(project)); }catch(e){} }
+function load(){ try{ return sanitize(JSON.parse(localStorage.getItem(KEY))); }catch(e){ return null; } }
+const melById = id => project.melodies.find(m=>m.id===id) || project.melodies[0];
+
+let cur=0, off=false, running=true, sound=false;
+let mute=false, wasOff=false; // Stumm wie am Rentier (Steuerknopf), nicht der Lautsprecher der Vorschau
+const mode = () => project.modes[cur];
+
+/* ---------- Rückgängig ---------- */
+const hist=[];
+function pushHistory(){ hist.push(JSON.stringify(project)); if(hist.length>60) hist.shift(); $('undo').disabled=false; }
+function dropHistory(){ hist.pop(); $('undo').disabled=!hist.length; }
+function undo(){
+  if(!hist.length) return;
+  project=JSON.parse(hist.pop()); $('undo').disabled=!hist.length;
+  cur=Math.min(cur,project.modes.length-1);
+  changed();
+  if(!$('mel').hidden){ if(!project.melodies.some(m=>m.id===melCur)) melCur=project.melodies[0].id; renderMel(); }
+}
+function changed(){ save(); renderTabs(); renderPalette(); renderWS(); restart(); }
+
+/* ---------- Blöcke zeichnen ---------- */
+const sizeInput = i => { i.style.width=(Math.max(1,i.value.length)*0.62+1.3)+'em'; };
+function blockEl(b,pal){
+  const d=DEFS[b.t], el=document.createElement('div');
+  el.className='blk '+d.cat+(d.hat?' hat':'')+(d.c?' c':'')+(d.term?' term':'');
+  if(pal) el.dataset.t=b.t; else el.dataset.id=b.id;
+  const row=document.createElement('div'); row.className='row'; el.appendChild(row);
+  const label=d.parts.filter(p=>typeof p==='string').join(' ');
+  d.parts.forEach(p=>{
+    if(typeof p==='string'){ const s=document.createElement('span'); s.textContent=p; row.appendChild(s); return; }
+    let f;
+    if(p.mel){
+      f=document.createElement('select');
+      project.melodies.forEach(m=>f.add(new Option(m.name,m.id)));
+      f.value=b.a[p.k];
+    }else{
+      f=document.createElement('input'); f.type='text'; f.inputMode=p.int?'numeric':'decimal'; f.autocomplete='off';
+      f.value=fmt(b.a[p.k]); sizeInput(f);
+    }
+    f.id=(pal?'p-'+b.t:'f-'+b.id)+'-'+p.k; f.dataset.k=p.k; f.setAttribute('aria-label',label);
+    if(pal) f.tabIndex=-1;
+    row.appendChild(f);
+  });
+  if(d.c){
+    const m=document.createElement('div'); m.className='mouth list'; m._list=b.body;
+    b.body.forEach(x=>m.appendChild(blockEl(x)));
+    el.appendChild(m);
+    const f=document.createElement('div'); f.className='foot'; el.appendChild(f);
+  }
+  return el;
+}
+const pal=$('pal'), ws=$('ws'), wswrap=$('wswrap'), tabs=$('tabs');
+function renderPalette(){
+  pal.textContent='';
+  CATS.forEach(c=>{
+    const h=document.createElement('h2'); h.textContent=c[1]; pal.appendChild(h);
+    Object.keys(DEFS).filter(t=>DEFS[t].cat===c[0]).forEach(t=>{
+      const keep=nextId; pal.appendChild(blockEl(B(t),true)); nextId=keep;
+    });
+    if(c[0]==='snd'){
+      const b=document.createElement('button'); b.type='button'; b.className='ib txt'; b.id='melOpen'; b.textContent='Melodien …';
+      b.addEventListener('click',()=>openMel(melCur)); pal.appendChild(b);
+    }
+  });
+}
+function renderWS(){
+  ws.textContent=''; ws.style.width=''; ws.style.height='';
+  let w=0,h=0;
+  mode().scripts.forEach(s=>{
+    const el=document.createElement('div'); el.className='script list';
+    el.style.left=s.x+'px'; el.style.top=s.y+'px'; el._list=s.blocks; el._script=s;
+    s.blocks.forEach(b=>el.appendChild(blockEl(b)));
+    ws.appendChild(el);
+    w=Math.max(w,s.x+el.offsetWidth); h=Math.max(h,s.y+el.offsetHeight);
+  });
+  ws.style.width=(w+240)+'px'; ws.style.height=(h+240)+'px';
+}
+function armed(btn,label,fn){
+  if(btn.dataset.armed){ delete btn.dataset.armed; btn.innerHTML=btn._old; fn(); return; }
+  btn._old=btn.innerHTML; btn.dataset.armed='1'; btn.textContent=label;
+  setTimeout(()=>{ if(btn.dataset.armed){ delete btn.dataset.armed; btn.innerHTML=btn._old; } },3000);
+}
+function renderTabs(){
+  tabs.textContent='';
+  project.modes.forEach((m,i)=>{
+    const b=document.createElement('button'); b.type='button'; b.className='tab'; b.setAttribute('role','tab');
+    b.setAttribute('aria-selected',String(i===cur)); b.textContent='Modus '+(i+1);
+    b.addEventListener('click',()=>{ cur=i; off=false; renderTabs(); renderWS(); restart(); });
+    tabs.appendChild(b);
+  });
+  if(project.modes.length<9){
+    const a=document.createElement('button'); a.type='button'; a.className='ib'; a.id='addMode'; a.setAttribute('aria-label','Modus hinzufügen'); a.title='Modus hinzufügen';
+    a.innerHTML='<svg viewBox="0 0 24 24"><path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z"/></svg>';
+    a.addEventListener('click',()=>{ pushHistory(); project.modes.push({scripts:[{x:24,y:24,blocks:[B('start')]}]}); cur=project.modes.length-1; off=false; changed(); });
+    tabs.appendChild(a);
+  }
+  const g=document.createElement('span'); g.className='gap'; tabs.appendChild(g);
+  if(project.modes.length>1){
+    const x=document.createElement('button'); x.type='button'; x.className='ib txt'; x.id='delMode'; x.setAttribute('aria-label','Modus '+(cur+1)+' löschen'); x.title='Modus '+(cur+1)+' löschen';
+    x.innerHTML='<svg viewBox="0 0 24 24"><path d="M9 3h6l1 2h4v2H4V5h4zM6 9h12l-1 12H7z"/></svg>';
+    x.addEventListener('click',()=>armed(x,'Modus '+(cur+1)+' löschen?',()=>{ pushHistory(); project.modes.splice(cur,1); cur=Math.min(cur,project.modes.length-1); changed(); }));
+    tabs.appendChild(x);
+  }
+}
+
+/* ---------- Felder ---------- */
+function locate(id,lists){
+  lists=lists||mode().scripts.map(s=>({list:s.blocks,script:s}));
+  for(const L of lists){
+    for(let i=0;i<L.list.length;i++){
+      const b=L.list[i];
+      if(b.id===id) return {list:L.list,i,script:L.script,top:!!L.top||L.script&&L.list===L.script.blocks};
+      if(b.body){ const r=locate(id,[{list:b.body,script:L.script}]); if(r) return r; }
+    }
+  }
+  return null;
+}
+function partOf(t,k){ return DEFS[t].parts.find(p=>typeof p!=='string'&&p.k===k); }
+ws.addEventListener('input',e=>{ if(e.target.tagName==='INPUT') sizeInput(e.target); });
+ws.addEventListener('keydown',e=>{ if(e.key==='Enter'&&e.target.tagName==='INPUT') e.target.blur(); });
+ws.addEventListener('change',e=>{
+  const f=e.target, el=f.closest('.blk'); if(!el||!f.dataset.k) return;
+  const loc=locate(Number(el.dataset.id)); if(!loc) return;
+  const b=loc.list[loc.i], p=partOf(b.t,f.dataset.k);
+  if(p.mel){ pushHistory(); b.a[p.k]=f.value; }
+  else{
+    let v=parseNum(f.value);
+    if(!isFinite(v)){ f.value=fmt(b.a[p.k]); sizeInput(f); return; }
+    v=clamp(v,p.min,p.max); if(p.int) v=Math.round(v);
+    pushHistory(); b.a[p.k]=v; f.value=fmt(v); sizeInput(f);
+  }
+  save(); restart();
+});
+
+/* ---------- Ziehen ---------- */
+let drag=null, ind=null;
+function onDown(e){
+  if(e.button||drag) return;
+  const inPal=!!e.target.closest('.pal');
+  if(!inPal&&e.target.closest('input,select,button')) return;
+  if(inPal&&e.target.closest('button')) return;
+  const el=e.target.closest('.blk'); if(!el) return;
+  if(document.activeElement&&document.activeElement.blur&&document.activeElement!==document.body) document.activeElement.blur();
+  e.preventDefault();
+  drag={el,inPal,x0:e.clientX,y0:e.clientY,on:false};
+}
+function startDrag(e){
+  const el=drag.el, r=el.getBoundingClientRect();
+  drag.dx=drag.x0-r.left; drag.dy=drag.y0-r.top; drag.on=true;
+  pushHistory();
+  const ghost=document.createElement('div'); ghost.className='ghost list';
+  if(drag.inPal){
+    drag.blocks=[B(el.dataset.t)];
+    ghost.appendChild(blockEl(drag.blocks[0]));
+  }else{
+    const loc=locate(Number(el.dataset.id));
+    drag.blocks=loc.list.splice(loc.i);
+    const parent=el.parentNode, nodes=[]; let n=el;
+    while(n){ nodes.push(n); n=n.nextElementSibling; }
+    nodes.forEach(x=>ghost.appendChild(x));
+    if(parent._script&&!parent._list.length){
+      const sc=mode().scripts; sc.splice(sc.indexOf(parent._script),1); parent.remove();
+    }
+  }
+  drag.hat=!!DEFS[drag.blocks[0].t].hat;
+  drag.term=!!DEFS[drag.blocks[drag.blocks.length-1].t].term;
+  drag.ghost=ghost; document.body.appendChild(ghost); document.body.classList.add('dragging');
+  ind=document.createElement('div'); ind.className='ind'; ind.hidden=true; document.body.appendChild(ind);
+}
+function points(){
+  const pts=[]; if(drag.hat) return pts;
+  ws.querySelectorAll('.list').forEach(le=>{
+    const list=le._list, kids=le.children, lr=le.getBoundingClientRect();
+    for(let i=0;i<=list.length;i++){
+      if(i===0&&list.length&&DEFS[list[0].t].hat) continue;
+      if(i>0&&DEFS[list[i-1].t].term) continue;
+      if(drag.term&&i<list.length) continue;
+      const y=i<list.length?kids[i].getBoundingClientRect().top:(list.length?kids[list.length-1].getBoundingClientRect().bottom:lr.top);
+      pts.push({le,list,i,x:lr.left,y});
+    }
+  });
+  return pts;
+}
+function moveDrag(e){
+  const gx=e.clientX-drag.dx, gy=e.clientY-drag.dy;
+  drag.ghost.style.left=gx+'px'; drag.ghost.style.top=gy+'px';
+  const over=document.elementFromPoint(e.clientX,e.clientY);
+  const overPal=!!(over&&over.closest('.pal'));
+  pal.classList.toggle('del',overPal&&!drag.inPal);
+  let best=null,bs=1e9;
+  if(!overPal) points().forEach(p=>{
+    const dy=Math.abs(gy-p.y), dx=gx-p.x;
+    if(dy>22||dx<-50||dx>120) return;
+    const s=dy*2+Math.abs(dx)*.5; if(s<bs){ bs=s; best=p; }
+  });
+  drag.snap=best; drag.overPal=overPal;
+  drag.overWs=!!(over&&over.closest('.wswrap'));
+  if(best){ ind.hidden=false; ind.style.left=best.x+'px'; ind.style.top=(best.y-3)+'px'; } else ind.hidden=true;
+}
+function endDrag(e,cancel){
+  const d=drag; drag=null;
+  if(!d||!d.on) return;
+  const gr=d.ghost.getBoundingClientRect(), wr=ws.getBoundingClientRect(), gh=d.ghost.offsetHeight;
+  d.ghost.remove(); if(ind){ ind.remove(); ind=null; }
+  document.body.classList.remove('dragging'); pal.classList.remove('del');
+  if(cancel||(!d.snap&&!d.overPal&&!d.overWs)){ project=JSON.parse(hist[hist.length-1]); dropHistory(); }
+  else if(d.overPal){ if(d.inPal) dropHistory(); }
+  else if(d.snap){
+    d.snap.list.splice(d.snap.i,0,...d.blocks);
+    if(d.snap.i===0&&d.snap.le._script) d.snap.le._script.y=Math.max(0,d.snap.le._script.y-gh);
+  }else{
+    mode().scripts.push({x:Math.max(4,Math.round(gr.left-wr.left)),y:Math.max(4,Math.round(gr.top-wr.top)),blocks:d.blocks});
+  }
+  changed();
+}
+document.addEventListener('pointerdown',onDown);
+document.addEventListener('pointermove',e=>{
+  if(!drag) return;
+  if(!drag.on){ if(Math.hypot(e.clientX-drag.x0,e.clientY-drag.y0)<5) return; startDrag(e); }
+  moveDrag(e);
+});
+document.addEventListener('pointerup',e=>endDrag(e,false));
+document.addEventListener('pointercancel',e=>endDrag(e,true));
+
+/* ---------- Ton ---------- */
+let ac=null,osc=null,gain=null;
+function audioInit(){
+  if(ac) return;
+  const AC=window.AudioContext||window.webkitAudioContext; if(!AC) return;
+  ac=new AC(); osc=ac.createOscillator(); osc.type='square'; gain=ac.createGain(); gain.gain.value=0;
+  osc.connect(gain); gain.connect(ac.destination); osc.start();
+}
+function toneOn(f){ if(!ac||!sound) return; osc.frequency.setValueAtTime(f,ac.currentTime); gain.gain.setTargetAtTime(.04,ac.currentTime,.004); }
+function toneOff(){ if(!ac) return; gain.gain.setTargetAtTime(0,ac.currentTime,.004); }
+const ICON_ON='<path d="M4 9v6h4l5 4V5L8 9zm11.5 3a4 4 0 0 0-2-3.5v7a4 4 0 0 0 2-3.5zm-2-8.3v2.1a7 7 0 0 1 0 12.4v2.1a9 9 0 0 0 0-16.6z"/>';
+const ICON_OFF='<path d="M4 9v6h4l5 4V5L8 9zm17 .4L19.6 8 17.5 10.1 15.4 8 14 9.4l2.1 2.1L14 13.6l1.4 1.4 2.1-2.1 2.1 2.1 1.4-1.4-2.1-2.1z"/>';
+function setSound(on){
+  sound=on;
+  if(on){ try{ audioInit(); if(ac&&ac.state==='suspended') ac.resume(); }catch(e){ sound=false; } }
+  if(!sound) toneOff();
+  $('sound').setAttribute('aria-pressed',String(sound));
+  $('sound').title=sound?'Ton aus':'Ton an'; $('sound').setAttribute('aria-label',$('sound').title);
+  $('sndIcon').innerHTML=sound?ICON_ON:ICON_OFF;
+}
+
+/* ---------- Ablauf ---------- */
+const CANCEL={};
+let run={ok:true};
+const sim={target:0,angle:0,led:0,note:null};
+const sleep=(ms,t)=>new Promise((res,rej)=>setTimeout(()=>t.ok?res():rej(CANCEL),Math.max(0,ms)));
+const frame=t=>new Promise((res,rej)=>requestAnimationFrame(()=>t.ok?res():rej(CANCEL)));
+const limit=w=>clamp(w,MECH.min,MECH.max);
+async function tween(get,set,to,dur,t){
+  const from=get(), t0=performance.now();
+  if(dur<=0){ set(to); return; }
+  if(from===to) return sleep(dur,t);
+  for(;;){ await frame(t); const k=Math.min(1,(performance.now()-t0)/dur); set(from+(to-from)*k); if(k>=1) return; }
+}
+async function playMelody(m,t,onPos){
+  const notes=m.notes.slice().sort((a,b)=>a.s-b.s), ms=60000/m.bpm/4, t0=performance.now();
+  if(!notes.length) return frame(t);
+  for(const n of notes){
+    await sleep(t0+n.s*ms-performance.now(),t);
+    if(!(mute&&t===run)) toneOn(freq(n.n));
+    sim.note=NAMES[n.n%12];
+    try{ await sleep(t0+(n.s+n.l)*ms-Math.min(30,n.l*ms*.2)-performance.now(),t); }
+    finally{ toneOff(); sim.note=null; }
+  }
+  await sleep(t0+melLen(m)*ms-performance.now(),t);
+}
+const EXEC={
+  start:async()=>{},
+  goto:async b=>{ sim.target=limit(b.a.w); },
+  move:async b=>{ sim.target=limit(sim.target+b.a.w); },
+  glide:(b,t)=>tween(()=>sim.target,v=>{sim.target=v;},limit(b.a.w),b.a.s*1000,t),
+  led_on:async()=>{ sim.led=1; },
+  led_off:async()=>{ sim.led=0; },
+  led_set:async b=>{ sim.led=b.a.p/100; },
+  led_fade:(b,t)=>tween(()=>sim.led,v=>{sim.led=v;},b.a.p/100,b.a.s*1000,t),
+  play:(b,t)=>playMelody(melById(b.a.m),t),
+  wait:(b,t)=>sleep(b.a.s*1000,t),
+  repeat:async(b,t)=>{ for(let i=0;i<b.a.n;i++){ await runList(b.body,t); await frame(t); } },
+  forever:async(b,t)=>{ for(;;){ await runList(b.body,t); await frame(t); } }
+};
+async function runList(list,t){ for(const b of list) await EXEC[b.t](b,t); }
+function showMute(){ $('mM').textContent=mute&&!off?'stumm':''; }
+function restart(){
+  run.ok=false; run={ok:true}; toneOff(); sim.note=null; sim.led=0;
+  if(wasOff&&!off) mute=false; // Einschalten hebt Stumm auf, wie in rentier.py
+  wasOff=off; showMute();
+  $('mMode').textContent=off?'Aus':'Modus '+(cur+1);
+  $('play').setAttribute('aria-pressed',String(running&&!off));
+  if(off||!running) return;
+  const t=run, scripts=JSON.parse(JSON.stringify(mode().scripts));
+  scripts.forEach(s=>{ if(s.blocks[0].t==='start') runList(s.blocks,t).catch(e=>{ if(e!==CANCEL) throw e; }); });
+}
+
+/* ---------- Vorschau ---------- */
+const arm=$('arm'), glow=$('noseGlow'), led=$('noseLed');
+$('stick').setAttribute('y',-MECH.stab-8); $('stick').setAttribute('height',MECH.stab+12.5);
+$('deer').setAttribute('transform','translate(0 '+(-MECH.stab)+') rotate('+(-MECH.montage)+') scale(.35278) translate(-270 -270)');
+const last={}; let lastT=performance.now();
+const mix=(a,b,k)=>Math.round(a+(b-a)*k);
+function draw(now){
+  const dt=Math.min(.1,(now-lastT)/1000); lastT=now;
+  const d=sim.target-sim.angle, mx=MECH.tempo*dt;
+  sim.angle+=Math.abs(d)<=mx?d:Math.sign(d)*mx;
+  const a=sim.angle.toFixed(2);
+  if(a!==last.a){ arm.setAttribute('transform','rotate('+a+')'); last.a=a; }
+  const w=Math.round(sim.angle); if(w!==last.w){ $('mW').textContent=fmt(w)+'°'; last.w=w; }
+  const l=sim.led.toFixed(2);
+  if(l!==last.l){
+    glow.setAttribute('opacity',l);
+    led.setAttribute('fill','rgb('+mix(107,255,sim.led)+','+mix(36,70,sim.led)+','+mix(29,48,sim.led)+')');
+    $('mL').textContent=Math.round(sim.led*100)+' %'; last.l=l;
+  }
+  if(sim.note!==last.n){ $('mN').textContent=sim.note?'♪ '+sim.note:''; last.n=sim.note; }
+  requestAnimationFrame(draw);
+}
+
+/* ---------- Knöpfe ---------- */
+$('play').addEventListener('click',()=>{ running=true; off=false; restart(); });
+$('stop').addEventListener('click',()=>{ running=false; restart(); });
+$('sound').addEventListener('click',()=>setSound(!sound));
+$('next').addEventListener('click',()=>{
+  if(off){ off=false; cur=0; } else if(cur<project.modes.length-1) cur++; else off=true;
+  running=true; renderTabs(); renderWS(); restart();
+});
+/* Steuerknopf wie am Rentier: kurz = stumm an/aus, 1 s halten = Aus, kurz im Aus = wieder an (Modus 1). */
+const LANG_MS=1000; // wie LANG_MS in rentier.py
+let ctlTimer=null, ctlLong=false;
+function ctlShort(){
+  if(off){ off=false; cur=0; running=true; renderTabs(); renderWS(); restart(); }
+  else{ mute=!mute; if(mute) toneOff(); showMute(); }
+}
+function ctlDown(){
+  ctlLong=false; clearTimeout(ctlTimer); $('ctl').classList.add('held');
+  ctlTimer=setTimeout(()=>{ ctlTimer=null; ctlLong=true; $('ctl').classList.remove('held'); if(!off){ off=true; restart(); } },LANG_MS);
+}
+function ctlUp(fire){
+  $('ctl').classList.remove('held');
+  if(ctlTimer===null) return;
+  clearTimeout(ctlTimer); ctlTimer=null;
+  if(fire&&!ctlLong) ctlShort();
+}
+$('ctl').addEventListener('pointerdown',e=>{ if(e.button===0){ try{ $('ctl').setPointerCapture(e.pointerId); }catch(x){} ctlDown(); } });
+$('ctl').addEventListener('pointerup',()=>ctlUp(true));
+$('ctl').addEventListener('pointercancel',()=>ctlUp(false));
+$('ctl').addEventListener('keydown',e=>{ if((e.key===' '||e.key==='Enter')&&!e.repeat){ e.preventDefault(); ctlDown(); } });
+$('ctl').addEventListener('keyup',e=>{ if(e.key===' '||e.key==='Enter') ctlUp(true); });
+$('ctl').addEventListener('blur',()=>ctlUp(false));
+$('undo').addEventListener('click',undo);
+$('reset').addEventListener('click',function(){ armed(this,'Alles ersetzen?',()=>{ pushHistory(); project=defaults(); cur=0; off=false; changed(); }); });
+document.addEventListener('keydown',e=>{
+  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'&&!e.target.closest('input,select')){ e.preventDefault(); undo(); }
+  if(e.key==='Escape'&&!$('mel').hidden) closeMel();
+  if(e.key==='Escape'&&!$('cal').hidden) $('calClose').click();
+});
+
+/* ---------- Melodie-Editor ---------- */
+let melCur=null, melRun=null, lastLen=4, gd=null, midiLast=null, wasRunning=true;
+const grid=$('grid');
+function openMel(id){
+  melCur=project.melodies.some(m=>m.id===id)?id:project.melodies[0].id;
+  wasRunning=running; running=false; restart();
+  $('mel').hidden=false; $('melMsg').textContent=''; renderMel(); $('roll').scrollLeft=0;
+  const m=melById(melCur); if(m.notes.length){ const mid=m.notes.reduce((a,n)=>a+n.n,0)/m.notes.length; $('roll').scrollTop=Math.max(0,(HI-mid)*RH-$('roll').clientHeight/2); }
+}
+function closeMel(){ stopMel(); $('mel').hidden=true; running=wasRunning; changed(); }
+function stopMel(){ if(melRun){ melRun.ok=false; melRun=null; toneOff(); } const h=grid.querySelector('.head'); if(h) h.remove(); $('melPlay').innerHTML='<svg viewBox="0 0 24 24"><path d="M7 4v16l13-8z"/></svg>'; }
+function renderMel(){
+  const m=melById(melCur), sel=$('melSel');
+  sel.textContent=''; project.melodies.forEach(x=>sel.add(new Option(x.name,x.id))); sel.value=m.id;
+  $('melName').value=m.name; $('melBpm').value=m.bpm; $('melLen').value=[1,2,4,8,16].includes(lastLen)?String(lastLen):$('melLen').value;
+  $('melDel').disabled=project.melodies.length<2;
+  const tr=$('melTrack');
+  if(midiLast&&midiLast.melId===m.id&&midiLast.groups.length>1){
+    tr.hidden=false; tr.textContent='';
+    midiLast.groups.forEach((g,i)=>tr.add(new Option('Spur '+(g.tr+1)+', Kanal '+(g.ch+1)+' ('+g.notes.length+' Noten)',String(i))));
+    tr.value=String(midiLast.sel);
+  }else tr.hidden=true;
+  if(!$('keys').childElementCount){
+    let k=''; for(let n=HI;n>=LO;n--) k+='<div'+(isBlack(n)?' class="bk"':'')+'>'+(isBlack(n)?'.':NAMES[n%12]+(n%12===0?(Math.floor(n/12)-1):''))+'</div>';
+    $('keys').innerHTML=k; $('keys').style.height=ROWS*RH+'px';
+  }
+  const steps=Math.min(MAXSTEPS,Math.max(64,Math.ceil((melEnd(m)+32)/16)*16));
+  grid.style.width=steps*CW+'px'; grid.style.height=ROWS*RH+'px';
+  let h=''; for(let n=HI;n>=LO;n--) if(isBlack(n)) h+='<div class="bkrow" style="top:'+(HI-n)*RH+'px"></div>';
+  grid.innerHTML=h; m.notes.forEach(n=>grid.appendChild(noteEl(n)));
+}
+function noteEl(n,tmp){
+  const e=document.createElement('div'); e.className='note'+(tmp?' tmp':'');
+  e.style.left=n.s*CW+1+'px'; e.style.top=(HI-n.n)*RH+'px'; e.style.width=(n.l*CW-1)+'px'; return e;
+}
+function cell(e){ const r=grid.getBoundingClientRect(); return {s:Math.floor((e.clientX-r.left)/CW), n:HI-Math.floor((e.clientY-r.top)/RH)}; }
+function beep(n){ if(!sound) return; toneOn(freq(n)); setTimeout(()=>{ if(!melRun) toneOff(); },160); }
+grid.addEventListener('pointerdown',e=>{
+  if(e.button||gd) return;
+  const m=melById(melCur), c=cell(e);
+  if(c.s<0||c.s>=MAXSTEPS||c.n<LO||c.n>HI) return;
+  const hit=m.notes.find(x=>x.n===c.n&&c.s>=x.s&&c.s<x.s+x.l);
+  if(e.pointerType==='mouse'){ e.preventDefault(); try{ grid.setPointerCapture(e.pointerId); }catch(_){} }
+  if(hit) gd={del:hit};
+  else{ gd={note:{s:c.s,l:Math.min(lastLen,MAXSTEPS-c.s),n:c.n},moved:false}; gd.el=noteEl(gd.note,true); grid.appendChild(gd.el); beep(c.n); }
+});
+grid.addEventListener('pointermove',e=>{
+  if(!gd||!gd.note) return;
+  const c=cell(e);
+  if(c.s!==gd.note.s||gd.moved){ gd.moved=true; gd.note.l=clamp(c.s-gd.note.s+1,1,MAXSTEPS-gd.note.s); gd.el.style.width=(gd.note.l*CW-1)+'px'; }
+});
+grid.addEventListener('pointerup',e=>{
+  if(!gd) return; const g=gd; gd=null; const m=melById(melCur);
+  pushHistory();
+  if(g.del){ m.notes.splice(m.notes.indexOf(g.del),1); }
+  else{
+    const a=g.note;
+    m.notes=m.notes.filter(x=>{ if(x.s<a.s&&x.s+x.l>a.s){ x.l=a.s-x.s; return true; } return !(x.s>=a.s&&x.s<a.s+a.l); });
+    m.notes.push(a); lastLen=a.l;
+  }
+  save(); const sl=$('roll').scrollLeft, st=$('roll').scrollTop; renderMel(); $('roll').scrollLeft=sl; $('roll').scrollTop=st;
+});
+grid.addEventListener('pointercancel',()=>{ if(gd&&gd.el) gd.el.remove(); gd=null; });
+$('melLen').addEventListener('change',e=>{ lastLen=Number(e.target.value); });
+$('melSel').addEventListener('change',e=>{ stopMel(); melCur=e.target.value; renderMel(); $('roll').scrollLeft=0; });
+$('melName').addEventListener('change',e=>{ const v=e.target.value.trim().slice(0,32); if(!v){ e.target.value=melById(melCur).name; return; } pushHistory(); melById(melCur).name=v; save(); renderMel(); });
+$('melBpm').addEventListener('change',e=>{ const v=Math.round(parseNum(e.target.value)); if(!isFinite(v)){ e.target.value=melById(melCur).bpm; return; } pushHistory(); melById(melCur).bpm=clamp(v,30,300); e.target.value=melById(melCur).bpm; save(); });
+function newMelId(){ let i=1; while(project.melodies.some(m=>m.id==='m'+i)) i++; return 'm'+i; }
+$('melNew').addEventListener('click',()=>{
+  if(project.melodies.length>=24){ $('melMsg').textContent='Mehr als 24 Melodien passen nicht.'; return; }
+  stopMel(); pushHistory(); const id=newMelId(); project.melodies.push({id,name:'Melodie '+id.slice(1),bpm:120,notes:[]}); melCur=id; save(); renderMel(); $('roll').scrollLeft=0;
+});
+$('melDel').addEventListener('click',function(){
+  armed(this,'Wirklich löschen?',()=>{
+    if(project.melodies.length<2) return;
+    stopMel(); pushHistory();
+    project.melodies=project.melodies.filter(m=>m.id!==melCur);
+    const first=project.melodies[0].id, fix=l=>l.forEach(b=>{ if(b.t==='play'&&b.a.m===melCur) b.a.m=first; if(b.body) fix(b.body); });
+    project.modes.forEach(md=>md.scripts.forEach(s=>fix(s.blocks)));
+    melCur=first; save(); renderMel();
+  });
+});
+$('melPlay').addEventListener('click',()=>{
+  if(melRun){ stopMel(); return; }
+  if(!sound) setSound(true);
+  const m=melById(melCur), t=melRun={ok:true}, ms=60000/m.bpm/4, t0=performance.now();
+  $('melPlay').innerHTML='<svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>';
+  const head=document.createElement('div'); head.className='head'; grid.appendChild(head);
+  (function tick(){ if(!t.ok) return; const x=(performance.now()-t0)/ms*CW; head.style.left=x+'px';
+    const r=$('roll'); if(x>r.scrollLeft+r.clientWidth-80||x<r.scrollLeft) r.scrollLeft=Math.max(0,x-60); requestAnimationFrame(tick); })();
+  playMelody(m,t).then(()=>{ if(melRun===t) stopMel(); },e=>{ if(e!==CANCEL) throw e; });
+});
+$('melClose').addEventListener('click',closeMel);
+
+/* ---------- MIDI ---------- */
+function parseMidi(buf){
+  const u=new Uint8Array(buf); let p=0;
+  const str=n=>{ let s=''; for(let i=0;i<n;i++) s+=String.fromCharCode(u[p++]); return s; };
+  const u32=()=>{ const v=((u[p]<<24)|(u[p+1]<<16)|(u[p+2]<<8)|u[p+3])>>>0; p+=4; return v; };
+  const u16=()=>{ const v=(u[p]<<8)|u[p+1]; p+=2; return v; };
+  const vlq=()=>{ let v=0,b; do{ b=u[p++]; v=(v<<7)|(b&127); }while((b&128)&&p<u.length); return v; };
+  if(u.length<22||str(4)!=='MThd') throw new Error('keine MIDI-Datei');
+  const hl=u32(); u16(); u16(); const div=u16(); p=8+hl;
+  if(div&0x8000) throw new Error('Zeitformat SMPTE wird nicht unterstützt');
+  let tempo=null, tr=-1; const groups=new Map();
+  while(p+8<=u.length){
+    const id=str(4), len=u32(), end=Math.min(u.length,p+len);
+    if(id!=='MTrk'){ p=end; continue; }
+    tr++; let tick=0, status=0; const open=new Map();
+    while(p<end){
+      tick+=vlq();
+      if(u[p]&0x80) status=u[p++];
+      if(status===0xFF){ const type=u[p++], l=vlq(); if(type===0x51&&l===3&&tempo===null) tempo=(u[p]<<16)|(u[p+1]<<8)|u[p+2]; p+=l; status=0; }
+      else if(status===0xF0||status===0xF7){ p+=vlq(); status=0; }
+      else if(status<0x80){ throw new Error('Datei ist beschädigt'); }
+      else{
+        const hi=status&0xF0, ch=status&15;
+        if(hi===0xC0||hi===0xD0){ p+=1; continue; }
+        const d1=u[p++], d2=u[p++], k=ch+':'+d1;
+        if(hi===0x90&&d2>0){ if(!open.has(k)) open.set(k,tick); }
+        else if(hi===0x80||hi===0x90){
+          if(open.has(k)){
+            if(ch!==9){ const gk=tr+':'+ch; if(!groups.has(gk)) groups.set(gk,{tr,ch,notes:[]}); groups.get(gk).notes.push({n:d1,t0:open.get(k),t1:tick}); }
+            open.delete(k);
+          }
+        }
+      }
+    }
+    p=end;
+  }
+  const gs=[...groups.values()].filter(g=>g.notes.length);
+  if(!gs.length) throw new Error('keine Noten gefunden');
+  const mean=g=>g.notes.reduce((a,n)=>a+n.n,0)/g.notes.length;
+  gs.sort((a,b)=>b.notes.length-a.notes.length||mean(b)-mean(a));
+  return {ppq:div,bpm:clamp(Math.round(60000000/(tempo||500000)),30,300),groups:gs};
+}
+function midiToNotes(g,ppq){
+  const st=ppq/4; let first=Infinity; g.notes.forEach(n=>{ if(n.t0<first) first=n.t0; });
+  const cells=[];
+  g.notes.forEach(n=>{
+    const s=Math.round((n.t0-first)/st); if(s>=MAXSTEPS) return;
+    const e=Math.min(MAXSTEPS,Math.max(s+1,Math.round((n.t1-first)/st)));
+    for(let i=s;i<e;i++) if(!cells[i]||n.n>cells[i].n) cells[i]=n;
+  });
+  const out=[]; let i=0;
+  while(i<cells.length){ const c=cells[i]; if(!c){ i++; continue; } let j=i+1; while(j<cells.length&&cells[j]===c) j++; out.push({s:i,l:j-i,n:c.n}); i=j; }
+  let best=0,bc=-1;
+  for(const k of [0,1,-1,2,-2,3,-3,4,-4]){ const c=out.filter(n=>n.n+12*k>=LO&&n.n+12*k<=HI).length; if(c>bc){ bc=c; best=k; } }
+  out.forEach(n=>{ n.n+=12*best; while(n.n<LO) n.n+=12; while(n.n>HI) n.n-=12; });
+  return out;
+}
+$('melFile').addEventListener('change',e=>{
+  const f=e.target.files[0]; e.target.value=''; if(!f) return;
+  $('melMsg').textContent='';
+  f.arrayBuffer().then(buf=>{
+    const md=parseMidi(buf);
+    if(project.melodies.length>=24) throw new Error('mehr als 24 Melodien passen nicht');
+    stopMel(); pushHistory();
+    const id=newMelId(), name=(f.name.replace(/\.[^.]+$/,'').replace(/[_-]+/g,' ').trim().slice(0,32))||'Import';
+    project.melodies.push({id,name,bpm:md.bpm,notes:midiToNotes(md.groups[0],md.ppq)});
+    midiLast={melId:id,groups:md.groups,ppq:md.ppq,sel:0}; melCur=id; save(); renderMel(); $('roll').scrollLeft=0;
+  }).catch(err=>{ $('melMsg').textContent='Import nicht möglich: '+(err&&err.message||'unbekannter Fehler')+'.'; });
+});
+$('melTrack').addEventListener('change',e=>{
+  if(!midiLast) return; stopMel(); pushHistory();
+  midiLast.sel=Number(e.target.value); melById(midiLast.melId).notes=midiToNotes(midiLast.groups[midiLast.sel],midiLast.ppq); save(); renderMel();
+});
+
+/* ---------- Auf den Pico ---------- */
+const FIRMWARE="# rentier-firmware 3\n# Versteckte Software fuer das Rentier (MicroPython, Raspberry Pi Pico 2).\n# Die Werkstatt (index.html) laedt diese Datei selbst auf den Pico und ersetzt\n# sie, sobald die erste Zeile nicht mehr zu ihrer eigenen Kopie passt.\nimport json\nimport time\nimport asyncio\nfrom machine import Pin, PWM\n\nVERSION = 3\n\nPIN_SERVO = 28\nPIN_NASE = 22\nPIN_PIEZO = 2\nPIN_KNOPF = 14   # Modus-Knopf: naechster Modus\nPIN_STEUER = 15  # Steuerknopf: kurz = stumm, lang = aus\n\nLANG_MS = 1000   # so lange halten zum Ausschalten\nLOS_MS = 60      # so lange muss ein Knopf offen sein, bis er als losgelassen gilt\n\n# Vorgaben. \"mech\" aus programm.json ueberschreibt sie, danach kalibrierung.json.\nMECH = {\"min\": -20, \"max\": 20, \"mitte_us\": 1500, \"us_pro_grad\": 10.5, \"richtung\": 1}\n\n_servo = None\n_nase = None\n_piezo = None\n_knopf = None\n_steuer = None\n_stumm = False\n_modus = -1  # laufender Modus ab 0, -1 bedeutet Aus\n_winkel = 0.0\n_hell = 0.0\n\n\ndef _init():\n    global _servo, _nase, _piezo, _knopf, _steuer\n    _servo = PWM(Pin(PIN_SERVO))\n    _servo.freq(50)\n    _nase = PWM(Pin(PIN_NASE))\n    _nase.freq(1000)\n    _nase.duty_u16(0)\n    _piezo = PWM(Pin(PIN_PIEZO))\n    _piezo.freq(440)\n    _piezo.duty_u16(0)\n    _knopf = Pin(PIN_KNOPF, Pin.IN, Pin.PULL_UP)\n    _steuer = Pin(PIN_STEUER, Pin.IN, Pin.PULL_UP)\n\n\ndef _grenze(w):\n    return max(MECH[\"min\"], min(MECH[\"max\"], w))\n\n\ndef stelle(w):\n    # Stab auf einen Winkel stellen. 0 = senkrecht, Minus = links.\n    global _winkel\n    _winkel = _grenze(w)\n    us = MECH[\"mitte_us\"] + MECH[\"richtung\"] * _winkel * MECH[\"us_pro_grad\"]\n    _servo.duty_ns(int(us * 1000))\n\n\ndef nase(p):\n    # Helligkeit 0..1, quadratisch, damit das Blenden gleichmaessig aussieht.\n    global _hell\n    _hell = max(0, min(1, p))\n    _nase.duty_u16(int(_hell * _hell * 65535))\n\n\ndef ton(hz):\n    if _stumm:\n        return\n    _piezo.freq(int(hz))\n    _piezo.duty_u16(32768)\n\n\ndef still():\n    _piezo.duty_u16(0)\n\n\ndef stumm(an):\n    # Stumm: Das Programm laeuft weiter, nur der Piezo bleibt still.\n    global _stumm\n    _stumm = an\n    if an:\n        still()\n\n\nasync def _bis(t0, ms):\n    rest = int(ms) - time.ticks_diff(time.ticks_ms(), t0)\n    if rest > 0:\n        await asyncio.sleep_ms(rest)\n\n\nasync def _fahre(lese, setze, ziel, sek):\n    start = lese()\n    ms = int(sek * 1000)\n    t0 = time.ticks_ms()\n    while True:\n        d = time.ticks_diff(time.ticks_ms(), t0)\n        if d >= ms:\n            break\n        setze(start + (ziel - start) * d / ms)\n        await asyncio.sleep_ms(20)\n    setze(ziel)\n\n\nasync def _melodie(m):\n    if not m:\n        return\n    noten = m[\"notes\"]\n    ms = 60000 / m[\"bpm\"] / 4\n    t0 = time.ticks_ms()\n    for i in range(0, len(noten), 3):\n        s = noten[i]\n        l = noten[i + 1]\n        await _bis(t0, s * ms)\n        ton(440 * 2 ** ((noten[i + 2] - 69) / 12))\n        try:\n            await _bis(t0, (s + l) * ms - min(30, l * ms * 0.2))\n        finally:\n            still()\n    await _bis(t0, m[\"len\"] * ms)\n\n\nasync def _liste(bloecke, prog):\n    for b in bloecke:\n        await _block(b, prog)\n\n\nasync def _block(b, prog):\n    t = b[\"t\"]\n    a = b.get(\"a\", {})\n    if t == \"goto\":\n        stelle(a[\"w\"])\n    elif t == \"move\":\n        stelle(_winkel + a[\"w\"])\n    elif t == \"glide\":\n        await _fahre(lambda: _winkel, stelle, _grenze(a[\"w\"]), a[\"s\"])\n    elif t == \"led_on\":\n        nase(1)\n    elif t == \"led_off\":\n        nase(0)\n    elif t == \"led_set\":\n        nase(a[\"p\"] / 100)\n    elif t == \"led_fade\":\n        await _fahre(lambda: _hell, nase, a[\"p\"] / 100, a[\"s\"])\n    elif t == \"play\":\n        await _melodie(prog[\"melodies\"].get(a[\"m\"]))\n    elif t == \"wait\":\n        await asyncio.sleep_ms(int(a[\"s\"] * 1000))\n    elif t == \"repeat\":\n        for _ in range(int(a[\"n\"])):\n            await _liste(b[\"body\"], prog)\n            await asyncio.sleep_ms(20)\n    elif t == \"forever\":\n        while True:\n            await _liste(b[\"body\"], prog)\n            await asyncio.sleep_ms(20)\n\n\nasync def _skript(bloecke, prog):\n    try:\n        await _liste(bloecke, prog)\n    except Exception as e:\n        print(\"Fehler im Skript:\", e)\n\n\ndef _lade():\n    try:\n        with open(\"programm.json\") as f:\n            prog = json.load(f)\n    except (OSError, ValueError):\n        prog = {}\n    prog.setdefault(\"modes\", [])\n    prog.setdefault(\"melodies\", {})\n    MECH.update(prog.get(\"mech\", {}))\n    try:\n        with open(\"kalibrierung.json\") as f:\n            MECH.update(json.load(f))\n    except (OSError, ValueError):\n        pass\n    return prog\n\n\ndef _starte(prog, nr):\n    if nr < 0:\n        return []\n    return [asyncio.create_task(_skript(s, prog)) for s in prog[\"modes\"][nr]]\n\n\nclass _Taste:\n    # Entprellter Knopf nach Masse. lies() alle 10 ms aufrufen. Es meldet\n    # \"runter\" beim Druecken, \"lang\" nach LANG_MS Halten, \"kurz\" beim Loslassen\n    # eines kurzen Drucks. Prellen und Wackelkontakte bis LOS_MS zaehlen als\n    # ein einziger Druck.\n    def __init__(self, pin):\n        self.pin = pin\n        self.unten = False\n        self.n = 0\n        self.seit = 0\n        self.los = 0\n        self.lang = False\n\n    def lies(self):\n        tief = self.pin.value() == 0\n        if not self.unten:\n            self.n = self.n + 1 if tief else 0\n            if self.n >= 2:\n                self.unten = True\n                self.n = 0\n                self.seit = time.ticks_ms()\n                self.lang = False\n                return \"runter\"\n        elif tief:\n            self.n = 0\n            if not self.lang and time.ticks_diff(time.ticks_ms(), self.seit) >= LANG_MS:\n                self.lang = True\n                return \"lang\"\n        elif self.n == 0:\n            self.n = 1\n            self.los = time.ticks_ms()\n        elif time.ticks_diff(time.ticks_ms(), self.los) >= LOS_MS:\n            self.unten = False\n            self.n = 0\n            if not self.lang:\n                return \"kurz\"\n        return None\n\n\nasync def _haupt():\n    global _modus\n    _init()\n    prog = _lade()\n    stelle(0)\n    nase(0)\n    anzahl = len(prog[\"modes\"])\n    if not anzahl:\n        # Kein Programm: dreimal blinken.\n        for _ in range(3):\n            nase(1)\n            await asyncio.sleep_ms(150)\n            nase(0)\n            await asyncio.sleep_ms(150)\n    _modus = 0 if anzahl else -1\n    laufend = _starte(prog, _modus)\n    print(\"rentier\", VERSION, \"bereit\")\n    knopf = _Taste(_knopf)\n    steuer = _Taste(_steuer)\n    while True:\n        await asyncio.sleep_ms(10)\n        ziel = None\n        # Modus-Knopf: naechster Modus, nach dem letzten Aus.\n        if knopf.lies() == \"runter\":\n            ziel = _modus + 1\n            if ziel >= anzahl:\n                ziel = -1\n        # Steuerknopf: kurz druecken = stumm an/aus, lange halten = Aus.\n        # Im Aus schaltet kurzes Druecken wieder ein (Modus 1).\n        was = steuer.lies()\n        if was == \"lang\" and _modus >= 0:\n            ziel = -1\n        elif was == \"kurz\":\n            if _modus >= 0:\n                stumm(not _stumm)\n                print(\"stumm\" if _stumm else \"laut\")\n            elif anzahl:\n                ziel = 0\n        if ziel is not None and ziel != _modus:\n            for t in laufend:\n                t.cancel()\n            await asyncio.sleep_ms(20)\n            still()\n            nase(0)\n            if _modus < 0:\n                stumm(False)  # Einschalten: Ton ist wieder an\n            _modus = ziel\n            if _modus < 0:\n                _servo.duty_u16(0)  # Aus: Servo loslassen\n            else:\n                stelle(_winkel)  # Servo wieder halten, Stab bleibt wo er war\n            print(\"aus\" if _modus < 0 else \"modus %d\" % (_modus + 1))\n            laufend = _starte(prog, _modus)\n\n\ndef start():\n    try:\n        asyncio.run(_haupt())\n    finally:\n        if _piezo:\n            still()\n        asyncio.new_event_loop()\n";
+const FW_TAG=FIRMWARE.split('\n')[0];
+const MAINPY='import rentier\nrentier.start()\n';
+function exportProgram(){
+  const used=new Set();
+  const blk=b=>{ const o={t:b.t,a:b.a}; if(b.t==='play') used.add(b.a.m); if(b.body) o.body=b.body.map(blk); return o; };
+  const modes=project.modes.map(md=>md.scripts.filter(s=>s.blocks[0].t==='start').map(s=>s.blocks.slice(1).map(blk)));
+  const melodies={};
+  project.melodies.forEach(m=>{ if(used.has(m.id)) melodies[m.id]={bpm:m.bpm,len:melLen(m),notes:m.notes.slice().sort((a,b)=>a.s-b.s).flatMap(n=>[n.s,n.l,n.n])}; });
+  return {v:2,mech:{min:MECH.min,max:MECH.max,mitte_us:MECH.mitte_us,us_pro_grad:MECH.us_pro_grad,richtung:MECH.richtung},melodies,modes};
+}
+const fail=(code,detail)=>Object.assign(new Error(code),{code,detail});
+const SENDMSG={
+  browser:'Das geht nur mit Chrome oder Edge am Computer.',
+  gesperrt:'Hier gesperrt. Öffne index.html direkt in Chrome oder Edge.',
+  keiner:'Kein Pico gefunden.',
+  belegt:'Der Pico ist belegt. Ist Thonny noch offen?',
+  stumm:'Der Pico antwortet nicht. Ist MicroPython drauf?',
+  pico:'Fehler auf dem Pico.',
+  start:'Übertragen, aber das Rentier meldet sich nicht.'
+};
+const picoMsg=e=>(SENDMSG[e&&e.code]||'Übertragen hat nicht geklappt.')+(e&&e.detail?' ('+e.detail+')':'');
+let picoBusy=false;
+async function pickPort(){
+  if(!('serial' in navigator)) throw fail('browser');
+  try{
+    const known=(await navigator.serial.getPorts()).filter(p=>p.getInfo().usbVendorId===0x2E8A);
+    return known[0]||await navigator.serial.requestPort({filters:[{usbVendorId:0x2E8A}]});
+  }catch(e){
+    if(e&&e.name==='NotFoundError') throw fail('abbruch');
+    throw fail(e&&e.name==='SecurityError'?'gesperrt':'keiner');
+  }
+}
+/* Verbindung im Raw REPL von MicroPython, wie bei microBlock IDE.
+   Gibt exec (nacheinander abgearbeitet), writeFile, reboot und close zurück. */
+async function openPico(){
+  const port=await pickPort();
+  const enc=new TextEncoder(), dec=new TextDecoder();
+  let reader=null, writer=null, pump=null, opened=false, closed=false, buf='', queue=Promise.resolve();
+  const pause=ms=>new Promise(r=>setTimeout(r,ms));
+  const waitFor=async(s,ms)=>{
+    const t0=Date.now();
+    for(;;){
+      const i=buf.indexOf(s);
+      if(i>=0){ const out=buf.slice(0,i); buf=buf.slice(i+s.length); return out; }
+      if(closed||Date.now()-t0>ms) throw fail('stumm');
+      await pause(8);
+    }
+  };
+  const send=async s=>{ const d=enc.encode(s); for(let i=0;i<d.length;i+=256) await writer.write(d.subarray(i,i+256)); };
+  const run=async(code,ms)=>{
+    await send(code); await send('\x04');
+    await waitFor('OK',5000);
+    const out=await waitFor('\x04',ms||8000), err=await waitFor('\x04',8000);
+    await waitFor('>',3000);
+    if(err.trim()) throw fail('pico',err.trim().split('\n').pop());
+    return out;
+  };
+  const exec=(code,ms)=>{ const p=queue.then(()=>run(code,ms)); queue=p.catch(()=>{}); return p; };
+  const writeFile=async(name,text,progress)=>{
+    const data=enc.encode(text), tmp=name+'.neu';
+    await exec("import binascii,os\nf=open('"+tmp+"','wb')");
+    for(let i=0;i<data.length;i+=384){
+      const c=data.subarray(i,i+384); let s=''; for(let j=0;j<c.length;j++) s+=String.fromCharCode(c[j]);
+      await exec("f.write(binascii.a2b_base64('"+btoa(s)+"'))");
+      if(progress) progress(c.length);
+    }
+    await exec("f.close()\ntry:\n os.remove('"+name+"')\nexcept OSError:\n pass\nos.rename('"+tmp+"','"+name+"')");
+  };
+  const reboot=async()=>{
+    await queue;
+    buf=''; await send('\r\x02'); await pause(100); await send('\x04');
+    const t0=Date.now();
+    while(Date.now()-t0<6000){
+      if(buf.indexOf('bereit')>=0) return;
+      if(buf.indexOf('Traceback')>=0){ await pause(300); throw fail('pico',buf.trim().split('\n').pop()); }
+      await pause(20);
+    }
+    throw fail('start');
+  };
+  const close=async()=>{
+    if(closed) return; closed=true;
+    try{ if(reader){ await reader.cancel(); await pump; reader.releaseLock(); } }catch(e){}
+    try{ if(writer) writer.releaseLock(); }catch(e){}
+    try{ if(opened) await port.close(); }catch(e){}
+  };
+  try{
+    try{ await port.open({baudRate:115200}); opened=true; }catch(e){ throw fail('belegt'); }
+    writer=port.writable.getWriter(); reader=port.readable.getReader();
+    pump=(async()=>{ try{ for(;;){ const r=await reader.read(); if(r.done) break; buf+=dec.decode(r.value,{stream:true}); } }catch(e){} closed=true; })();
+    let raw=false;
+    for(let i=0;i<2&&!raw;i++){
+      await send('\r\x03'); await pause(120); await send('\x03'); await pause(250); buf='';
+      await send('\r\x01');
+      try{ await waitFor('raw REPL; CTRL-B to exit\r\n>',2000); raw=true; }catch(e){}
+    }
+    if(!raw) throw fail('stumm');
+  }catch(e){ await close(); throw e; }
+  return {exec,writeFile,reboot,close,get closed(){ return closed; }};
+}
+async function sendToPico(){
+  const msg=$('sendMsg'); if(picoBusy) return;
+  picoBusy=true; $('send').disabled=true; msg.textContent='Verbinde …';
+  let pico=null;
+  try{
+    pico=await openPico();
+    const have=(await pico.exec("try:\n print(open('rentier.py').readline().strip())\nexcept OSError:\n print('-')")).trim();
+    const files=[];
+    if(have!==FW_TAG){ files.push(['rentier.py',FIRMWARE]); files.push(['main.py',MAINPY]); }
+    files.push(['programm.json',JSON.stringify(exportProgram())]);
+    const enc=new TextEncoder(), total=files.reduce((a,f)=>a+enc.encode(f[1]).length,0); let done=0;
+    for(const f of files) await pico.writeFile(f[0],f[1],n=>{ done+=n; msg.textContent='Übertrage … '+Math.round(done/total*100)+' %'; });
+    await pico.reboot();
+    msg.textContent='Läuft auf dem Rentier.';
+  }catch(e){
+    msg.textContent=e.code==='abbruch'?'':picoMsg(e);
+  }finally{
+    if(pico) await pico.close();
+    picoBusy=false; $('send').disabled=false;
+  }
+}
+$('send').addEventListener('click',sendToPico);
+
+/* ---------- Servo einstellen (Erwachsene) ----------
+   Schreibt kalibrierung.json auf den angeschlossenen Pico. rentier.py liest sie nach
+   programm.json, sie gilt also nur für dieses Rentier und bleibt beim Übertragen erhalten. */
+const SERVO_PIN=+(FIRMWARE.match(/PIN_SERVO = (\d+)/)||[0,28])[1];
+const CAL_KEYS=['mitte_us','richtung','min','max'];
+const calEl={mid:$('calMid'),midN:$('calMidN'),dir:$('calDir'),min:$('calMin'),max:$('calMax'),minV:$('calMinV'),maxV:$('calMaxV'),msg:$('calMsg'),set:$('calSet')};
+let calPico=null, calFile={}, cal=null, calDirty=false, calWant=null, calDriving=false;
+const calUs=w=>Math.round(Math.max(500,Math.min(2500,cal.mitte_us+cal.richtung*w*(calFile.us_pro_grad||MECH.us_pro_grad))));
+function calShow(){
+  calEl.mid.value=calEl.midN.value=cal.mitte_us;
+  calEl.dir.checked=cal.richtung<0;
+  calEl.min.value=cal.min; calEl.max.value=cal.max;
+  calEl.minV.textContent=fmt(cal.min)+'°'; calEl.maxV.textContent=fmt(cal.max)+'°';
+}
+async function calGo(w){
+  if(!calPico) return;
+  calWant=calUs(w); if(calDriving) return;
+  calDriving=true;
+  try{ while(calWant!==null){ const u=calWant; calWant=null; await calPico.exec('s('+u+')'); } }
+  catch(e){ calLost(e); }
+  finally{ calDriving=false; }
+}
+function calLost(e){
+  calEl.msg.textContent=picoMsg(e); calEl.set.disabled=true; $('calConnect').hidden=false;
+  if(calPico){ calPico.close(); calPico=null; picoBusy=false; }
+}
+function calOpen(){
+  if(picoBusy&&!calPico) return;
+  cal={}; CAL_KEYS.forEach(k=>cal[k]=MECH[k]); calFile={}; calDirty=false;
+  calShow(); calEl.set.disabled=true; $('calConnect').hidden=false;
+  calEl.msg.textContent='Servo und Halter anstecken, dann verbinden.';
+  $('cal').hidden=false; $('calConnect').focus();
+}
+async function calConnect(){
+  if(picoBusy) return;
+  picoBusy=true; $('calConnect').disabled=true; calEl.msg.textContent='Verbinde …';
+  try{
+    calPico=await openPico();
+    const txt=(await calPico.exec("try:\n print(open('kalibrierung.json').read())\nexcept OSError:\n print('')")).trim();
+    try{ calFile=txt?JSON.parse(txt):{}; }catch(e){ calFile={}; }
+    CAL_KEYS.forEach(k=>{ if(typeof calFile[k]==='number') cal[k]=calFile[k]; });
+    await calPico.exec("from machine import Pin,PWM\n_k=PWM(Pin("+SERVO_PIN+"))\n_k.freq(50)\ndef s(us):\n _k.duty_ns(int(us*1000))");
+    calShow(); calEl.set.disabled=false; $('calConnect').hidden=true;
+    calEl.msg.textContent=txt?'Verbunden. Gespeicherte Werte dieses Pico geladen.':'Verbunden. Noch keine eigenen Werte auf diesem Pico.';
+    calGo(0);
+  }catch(e){
+    calEl.msg.textContent=e.code==='abbruch'?'':picoMsg(e);
+    if(calPico){ await calPico.close(); calPico=null; }
+    picoBusy=false;
+  }finally{ $('calConnect').disabled=false; }
+}
+async function calClose(){
+  $('cal').hidden=true; $('calSettings').focus();
+  if(!calPico) return;
+  const p=calPico; calPico=null;
+  const msg=$('sendMsg'); msg.textContent='Starte Rentier neu …';
+  try{ await p.reboot(); msg.textContent=''; }catch(e){ msg.textContent=''; }
+  finally{ await p.close(); picoBusy=false; }
+}
+function calSet(k,v){ cal[k]=v; calDirty=true; calShow(); }
+calEl.mid.addEventListener('input',()=>{ calSet('mitte_us',+calEl.mid.value); calGo(0); });
+calEl.midN.addEventListener('change',()=>{ const v=Math.round(+calEl.midN.value); calSet('mitte_us',isFinite(v)?Math.max(1000,Math.min(2000,v)):cal.mitte_us); calGo(0); });
+calEl.dir.addEventListener('change',()=>{ calSet('richtung',calEl.dir.checked?-1:1); calGo(15); });
+calEl.min.addEventListener('input',()=>{ calSet('min',+calEl.min.value); calGo(cal.min); });
+calEl.max.addEventListener('input',()=>{ calSet('max',+calEl.max.value); calGo(cal.max); });
+$('calL').addEventListener('click',()=>calGo(cal.min));
+$('calM').addEventListener('click',()=>calGo(0));
+$('calR').addEventListener('click',()=>calGo(cal.max));
+$('calSwing').addEventListener('click',async()=>{
+  if(!calPico) return;
+  const us=[], step=2;
+  for(let r=0;r<2;r++){ for(let w=0;w<=cal.max;w+=step) us.push(calUs(w)); for(let w=cal.max;w>=cal.min;w-=step) us.push(calUs(w)); for(let w=cal.min;w<=0;w+=step) us.push(calUs(w)); }
+  us.push(calUs(0));
+  $('calSwing').disabled=true;
+  try{ await calPico.exec("import time\nfor u in ("+us.join(',')+"):\n s(u)\n time.sleep_ms(20)",us.length*25+3000); }
+  catch(e){ calLost(e); }
+  finally{ $('calSwing').disabled=false; }
+});
+$('calSave').addEventListener('click',async()=>{
+  if(!calPico) return;
+  const out=Object.assign({},calFile,cal);
+  calEl.msg.textContent='Speichere …';
+  try{ await calPico.writeFile('kalibrierung.json',JSON.stringify(out)); calFile=out; calDirty=false; calEl.msg.textContent='Auf diesem Pico gespeichert.'; }
+  catch(e){ calLost(e); }
+});
+$('calReset').addEventListener('click',function(){
+  if(!calPico) return;
+  armed(this,'Eigene Werte löschen?',async()=>{
+    try{
+      await calPico.exec("import os\ntry:\n os.remove('kalibrierung.json')\nexcept OSError:\n pass");
+      calFile={}; CAL_KEYS.forEach(k=>cal[k]=MECH[k]); calDirty=false; calShow(); calGo(0);
+      calEl.msg.textContent='Gelöscht. Es gelten wieder die Werte aus der Werkstatt.';
+    }catch(e){ calLost(e); }
+  });
+});
+$('calSettings').addEventListener('click',calOpen);
+$('calConnect').addEventListener('click',calConnect);
+$('calClose').addEventListener('click',function(){ if(calDirty&&calPico) armed(this,'Nicht gespeichert. Trotzdem schließen?',calClose); else calClose(); });
+$('cal').addEventListener('click',e=>{ if(e.target===$('cal')&&!calDirty) calClose(); });
+
+/* ---------- Start ---------- */
+function start(data){
+  project=(data&&data.project&&sanitize(data.project))||load()||defaults();
+  melCur=project.melodies[0].id;
+  setSound(false); renderTabs(); renderPalette(); renderWS(); restart(); requestAnimationFrame(draw);
+}
+const hot=window.claude&&window.claude.hot;
+if(hot&&hot.snapshot) hot.snapshot(()=>({project,cur}));
+if(hot&&hot.ready) hot.ready(start); else start((hot&&hot.data)||{});
+
+window.__rentier={sim,MECH,exportProgram,FIRMWARE,get project(){return project;},parseMidi,midiToNotes,melLen,freq};
+})();
+</script>
+</body>
+</html>
