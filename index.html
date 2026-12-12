@@ -39,6 +39,8 @@ button{cursor:pointer}
 .ib svg{width:18px;height:18px;fill:currentColor}
 .ib:disabled{opacity:.4;cursor:default}
 .ib.txt{padding:0 10px;font-size:13px}
+a.ib{color:inherit;text-decoration:none}
+.ib.prim{background:var(--mv);border-color:var(--mv);color:#fff}
 #sendMsg{font-size:13px;color:var(--muted);text-align:right;margin-left:auto}
 #send{font-weight:700}
 
@@ -102,6 +104,9 @@ body.dragging{cursor:grabbing}
 .calrow{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .calend{justify-content:space-between;margin-top:6px}
 #calMsg{font-size:13px;color:var(--muted)}
+#welcome .calbox{max-width:420px}
+.welbtns{display:flex;flex-direction:column;align-items:center;gap:10px;padding:14px 0 6px}
+.ib.welbig{height:52px;padding:0 32px;font-size:18px;font-weight:700;border-radius:10px}
 #calSave{font-weight:700;border-color:var(--go)}
 .calf{display:flex;align-items:center;gap:10px}
 .calf input[type=range]{flex:1;min-width:0;accent-color:var(--mv)}
@@ -149,6 +154,7 @@ body.dragging{cursor:grabbing}
 <body>
 <div class="app">
   <header class="bar">
+    <a class="ib txt" id="guide" href="https://github.com/CoderDojoPotsdam/Events/tree/main/Weihnachtsworkshops/2026-Rentier" target="_blank" rel="noopener" title="Anleitung auf GitHub (neuer Tab)"><svg viewBox="0 0 24 24"><path d="M6 2h12a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zm0 2v16h12V4h-5v7l-2.5-1.5L8 11V4z"/></svg>Anleitung</a>
     <span id="sendMsg" role="status"></span>
     <button class="ib txt" id="send" type="button"><svg viewBox="0 0 24 24"><path d="M11 3h2v10l3.5-3.5 1.4 1.4L12 16.8 6.1 10.9l1.4-1.4L11 13zM5 19h14v2H5z"/></svg>Auf den Pico</button>
     <button class="ib" id="undo" type="button" aria-label="Rückgängig" title="Rückgängig" disabled><svg viewBox="0 0 24 24"><path d="M9 5 3 11l6 6v-4h5a4 4 0 0 1 0 8h-3v2h3a6 6 0 0 0 0-12H9z"/></svg></button>
@@ -207,6 +213,18 @@ body.dragging{cursor:grabbing}
   </div>
 </div>
 
+<div class="cal" id="welcome" hidden role="dialog" aria-modal="true" aria-labelledby="welTitle">
+  <div class="calbox">
+    <div class="calhead">
+      <h2 id="welTitle">Willkommen in der Rentier-Werkstatt</h2>
+      <button class="ib" id="welClose" type="button" aria-label="Schließen" title="Schließen"><svg viewBox="0 0 24 24"><path d="m6.4 5 5.6 5.6L17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6l5.6-5.6L5 6.4z"/></svg></button>
+    </div>
+    <div class="welbtns">
+      <a class="ib prim welbig" id="welGuide" href="https://github.com/CoderDojoPotsdam/Events/tree/main/Weihnachtsworkshops/2026-Rentier" target="_blank" rel="noopener">Anleitung öffnen</a>
+      <button class="ib txt" id="welGo" type="button">Los geht’s</button>
+    </div>
+  </div>
+</div>
 <div class="cal" id="cal" hidden role="dialog" aria-modal="true" aria-labelledby="calTitle">
   <div class="calbox">
     <div class="calhead">
@@ -272,10 +290,20 @@ const MECH = {
   montage: -10,  // Stabwinkel, bei dem das Rentier waagerecht steht
   min: -20,      // linker Anschlag in Grad (0 = Stab senkrecht)
   max: 20,       // rechter Anschlag
-  tempo: 500,    // Servo-Geschwindigkeit in Grad pro Sekunde (nur Vorschau)
+  tempo: 60,     // Höchstgeschwindigkeit des Stabs in Grad pro Sekunde (Rentier und Vorschau)
+  beschl: 240,   // Anfahren und Bremsen in Grad pro Sekunde², kleiner = sanfter
   mitte_us: 1500,    // Servo-Puls in Mikrosekunden, bei dem der Stab senkrecht steht
   us_pro_grad: 10.5, // Mikrosekunden pro Grad
   richtung: 1        // -1, wenn der Servo spiegelverkehrt eingebaut ist
+};
+
+/* ---------- Tonbauteil: an den echten Aufbau anpassen ---------- */
+const TON = {
+  summer: true,  // true: aktiver Summer ("Signalgeber", z. B. 3-7 V DC, 2,3 kHz). Er bekommt nur kurze
+                 //       Pulse im Takt der Note und knackt dadurch in der richtigen Tonhöhe.
+                 // false: passiver Piezo, spielt saubere Töne.
+  puls_us: 150   // Pulslänge für den Summer in Mikrosekunden (10 bis 1000): größer = lauter, aber
+                 // mehr Eigenton des Summers; kleiner = leiser, Tonhöhe klarer
 };
 
 /* ---------- Blöcke ---------- */
@@ -625,7 +653,16 @@ function audioInit(){
   ac=new AC(); osc=ac.createOscillator(); osc.type='square'; gain=ac.createGain(); gain.gain.value=0;
   osc.connect(gain); gain.connect(ac.destination); osc.start();
 }
-function toneOn(f){ if(!ac||!sound) return; osc.frequency.setValueAtTime(f,ac.currentTime); gain.gain.setTargetAtTime(.04,ac.currentTime,.004); }
+const pulseWaves=new Map();
+function pulseWave(f){
+  // Schmaler Puls wie am Pico (PWM mit kurzer Einschaltzeit), ohne Normierung, damit er leiser ist als ein Rechteck.
+  const d=Math.min(.5,TON.puls_us*1e-6*f), n=Math.max(2,Math.min(200,Math.floor(ac.sampleRate/2/f))), key=Math.round(f);
+  if(pulseWaves.has(key)) return pulseWaves.get(key);
+  const re=new Float32Array(n), im=new Float32Array(n);
+  for(let k=1;k<n;k++) re[k]=2/(k*Math.PI)*Math.sin(k*Math.PI*d);
+  const w=ac.createPeriodicWave(re,im,{disableNormalization:true}); pulseWaves.set(key,w); return w;
+}
+function toneOn(f){ if(!ac||!sound) return; if(TON.summer) osc.setPeriodicWave(pulseWave(f)); osc.frequency.setValueAtTime(f,ac.currentTime); gain.gain.setTargetAtTime(.04,ac.currentTime,.004); }
 function toneOff(){ if(!ac) return; gain.gain.setTargetAtTime(0,ac.currentTime,.004); }
 const ICON_ON='<path d="M4 9v6h4l5 4V5L8 9zm11.5 3a4 4 0 0 0-2-3.5v7a4 4 0 0 0 2-3.5zm-2-8.3v2.1a7 7 0 0 1 0 12.4v2.1a9 9 0 0 0 0-16.6z"/>';
 const ICON_OFF='<path d="M4 9v6h4l5 4V5L8 9zm17 .4L19.6 8 17.5 10.1 15.4 8 14 9.4l2.1 2.1L14 13.6l1.4 1.4 2.1-2.1 2.1 2.1 1.4-1.4-2.1-2.1z"/>';
@@ -641,7 +678,7 @@ function setSound(on){
 /* ---------- Ablauf ---------- */
 const CANCEL={};
 let run={ok:true};
-const sim={target:0,angle:0,led:0,note:null};
+const sim={target:0,angle:0,v:0,led:0,note:null};
 const sleep=(ms,t)=>new Promise((res,rej)=>setTimeout(()=>t.ok?res():rej(CANCEL),Math.max(0,ms)));
 const frame=t=>new Promise((res,rej)=>requestAnimationFrame(()=>t.ok?res():rej(CANCEL)));
 const limit=w=>clamp(w,MECH.min,MECH.max);
@@ -681,6 +718,7 @@ async function runList(list,t){ for(const b of list) await EXEC[b.t](b,t); }
 function showMute(){ $('mM').textContent=mute&&!off?'stumm':''; }
 function restart(){
   run.ok=false; run={ok:true}; toneOff(); sim.note=null; sim.led=0;
+  sim.target=sim.angle; sim.v=0; // Fahrt beenden, wie _halte() in rentier.py
   if(wasOff&&!off) mute=false; // Einschalten hebt Stumm auf, wie in rentier.py
   wasOff=off; showMute();
   $('mMode').textContent=off?'Aus':'Modus '+(cur+1);
@@ -698,8 +736,15 @@ const last={}; let lastT=performance.now();
 const mix=(a,b,k)=>Math.round(a+(b-a)*k);
 function draw(now){
   const dt=Math.min(.1,(now-lastT)/1000); lastT=now;
-  const d=sim.target-sim.angle, mx=MECH.tempo*dt;
-  sim.angle+=Math.abs(d)<=mx?d:Math.sign(d)*mx;
+  // Wie _stab() in rentier.py: sanft anfahren, höchstens MECH.tempo, rechtzeitig bremsen.
+  const d=sim.target-sim.angle;
+  if(d!==0||sim.v!==0){
+    const acc=MECH.beschl*dt, want=acc>0?Math.sign(d)*Math.min(MECH.tempo,acc*(Math.sqrt(.25+2*Math.abs(d)/(acc*dt))-.5)):0;
+    sim.v+=clamp(want-sim.v,-acc,acc);
+    const step=sim.v*dt;
+    if((step>0)===(d>0)&&Math.abs(step)>=Math.abs(d)||Math.abs(d)<.05&&Math.abs(sim.v)<=acc){ sim.angle=sim.target; sim.v=0; }
+    else sim.angle+=step;
+  }
   const a=sim.angle.toFixed(2);
   if(a!==last.a){ arm.setAttribute('transform','rotate('+a+')'); last.a=a; }
   const w=Math.round(sim.angle); if(w!==last.w){ $('mW').textContent=fmt(w)+'°'; last.w=w; }
@@ -750,7 +795,25 @@ document.addEventListener('keydown',e=>{
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'&&!e.target.closest('input,select')){ e.preventDefault(); undo(); }
   if(e.key==='Escape'&&!$('mel').hidden) closeMel();
   if(e.key==='Escape'&&!$('cal').hidden) $('calClose').click();
+  if(e.key==='Escape'&&!$('welcome').hidden) welcomeClose();
 });
+
+/* ---------- Begrüßung: beim ersten Öffnen auf die Anleitung hinweisen ---------- */
+const WELCOME_KEY='rentier-werkstatt-begruesst';
+function welcomeClose(){
+  $('welcome').hidden=true;
+  try{ localStorage.setItem(WELCOME_KEY,'1'); }catch(e){}
+}
+function welcomeMaybe(){
+  // Kann der Browser nichts speichern, lieber jedes Mal zeigen als nie.
+  let seen=false; try{ seen=!!localStorage.getItem(WELCOME_KEY); }catch(e){}
+  if(seen) return;
+  $('welcome').hidden=false; $('welGuide').focus();
+}
+$('welClose').addEventListener('click',welcomeClose);
+$('welGo').addEventListener('click',welcomeClose);
+$('welGuide').addEventListener('click',welcomeClose); // Link öffnet sich im neuen Tab, das Fenster hier geht zu
+$('welcome').addEventListener('click',e=>{ if(e.target===$('welcome')) welcomeClose(); });
 
 /* ---------- Melodie-Editor ---------- */
 let melCur=null, melRun=null, lastLen=4, gd=null, midiLast=null, wasRunning=true;
@@ -921,16 +984,18 @@ $('melTrack').addEventListener('change',e=>{
 });
 
 /* ---------- Auf den Pico ---------- */
-const FIRMWARE="# rentier-firmware 3\n# Versteckte Software fuer das Rentier (MicroPython, Raspberry Pi Pico 2).\n# Die Werkstatt (index.html) laedt diese Datei selbst auf den Pico und ersetzt\n# sie, sobald die erste Zeile nicht mehr zu ihrer eigenen Kopie passt.\nimport json\nimport time\nimport asyncio\nfrom machine import Pin, PWM\n\nVERSION = 3\n\nPIN_SERVO = 28\nPIN_NASE = 22\nPIN_PIEZO = 2\nPIN_KNOPF = 14   # Modus-Knopf: naechster Modus\nPIN_STEUER = 15  # Steuerknopf: kurz = stumm, lang = aus\n\nLANG_MS = 1000   # so lange halten zum Ausschalten\nLOS_MS = 60      # so lange muss ein Knopf offen sein, bis er als losgelassen gilt\n\n# Vorgaben. \"mech\" aus programm.json ueberschreibt sie, danach kalibrierung.json.\nMECH = {\"min\": -20, \"max\": 20, \"mitte_us\": 1500, \"us_pro_grad\": 10.5, \"richtung\": 1}\n\n_servo = None\n_nase = None\n_piezo = None\n_knopf = None\n_steuer = None\n_stumm = False\n_modus = -1  # laufender Modus ab 0, -1 bedeutet Aus\n_winkel = 0.0\n_hell = 0.0\n\n\ndef _init():\n    global _servo, _nase, _piezo, _knopf, _steuer\n    _servo = PWM(Pin(PIN_SERVO))\n    _servo.freq(50)\n    _nase = PWM(Pin(PIN_NASE))\n    _nase.freq(1000)\n    _nase.duty_u16(0)\n    _piezo = PWM(Pin(PIN_PIEZO))\n    _piezo.freq(440)\n    _piezo.duty_u16(0)\n    _knopf = Pin(PIN_KNOPF, Pin.IN, Pin.PULL_UP)\n    _steuer = Pin(PIN_STEUER, Pin.IN, Pin.PULL_UP)\n\n\ndef _grenze(w):\n    return max(MECH[\"min\"], min(MECH[\"max\"], w))\n\n\ndef stelle(w):\n    # Stab auf einen Winkel stellen. 0 = senkrecht, Minus = links.\n    global _winkel\n    _winkel = _grenze(w)\n    us = MECH[\"mitte_us\"] + MECH[\"richtung\"] * _winkel * MECH[\"us_pro_grad\"]\n    _servo.duty_ns(int(us * 1000))\n\n\ndef nase(p):\n    # Helligkeit 0..1, quadratisch, damit das Blenden gleichmaessig aussieht.\n    global _hell\n    _hell = max(0, min(1, p))\n    _nase.duty_u16(int(_hell * _hell * 65535))\n\n\ndef ton(hz):\n    if _stumm:\n        return\n    _piezo.freq(int(hz))\n    _piezo.duty_u16(32768)\n\n\ndef still():\n    _piezo.duty_u16(0)\n\n\ndef stumm(an):\n    # Stumm: Das Programm laeuft weiter, nur der Piezo bleibt still.\n    global _stumm\n    _stumm = an\n    if an:\n        still()\n\n\nasync def _bis(t0, ms):\n    rest = int(ms) - time.ticks_diff(time.ticks_ms(), t0)\n    if rest > 0:\n        await asyncio.sleep_ms(rest)\n\n\nasync def _fahre(lese, setze, ziel, sek):\n    start = lese()\n    ms = int(sek * 1000)\n    t0 = time.ticks_ms()\n    while True:\n        d = time.ticks_diff(time.ticks_ms(), t0)\n        if d >= ms:\n            break\n        setze(start + (ziel - start) * d / ms)\n        await asyncio.sleep_ms(20)\n    setze(ziel)\n\n\nasync def _melodie(m):\n    if not m:\n        return\n    noten = m[\"notes\"]\n    ms = 60000 / m[\"bpm\"] / 4\n    t0 = time.ticks_ms()\n    for i in range(0, len(noten), 3):\n        s = noten[i]\n        l = noten[i + 1]\n        await _bis(t0, s * ms)\n        ton(440 * 2 ** ((noten[i + 2] - 69) / 12))\n        try:\n            await _bis(t0, (s + l) * ms - min(30, l * ms * 0.2))\n        finally:\n            still()\n    await _bis(t0, m[\"len\"] * ms)\n\n\nasync def _liste(bloecke, prog):\n    for b in bloecke:\n        await _block(b, prog)\n\n\nasync def _block(b, prog):\n    t = b[\"t\"]\n    a = b.get(\"a\", {})\n    if t == \"goto\":\n        stelle(a[\"w\"])\n    elif t == \"move\":\n        stelle(_winkel + a[\"w\"])\n    elif t == \"glide\":\n        await _fahre(lambda: _winkel, stelle, _grenze(a[\"w\"]), a[\"s\"])\n    elif t == \"led_on\":\n        nase(1)\n    elif t == \"led_off\":\n        nase(0)\n    elif t == \"led_set\":\n        nase(a[\"p\"] / 100)\n    elif t == \"led_fade\":\n        await _fahre(lambda: _hell, nase, a[\"p\"] / 100, a[\"s\"])\n    elif t == \"play\":\n        await _melodie(prog[\"melodies\"].get(a[\"m\"]))\n    elif t == \"wait\":\n        await asyncio.sleep_ms(int(a[\"s\"] * 1000))\n    elif t == \"repeat\":\n        for _ in range(int(a[\"n\"])):\n            await _liste(b[\"body\"], prog)\n            await asyncio.sleep_ms(20)\n    elif t == \"forever\":\n        while True:\n            await _liste(b[\"body\"], prog)\n            await asyncio.sleep_ms(20)\n\n\nasync def _skript(bloecke, prog):\n    try:\n        await _liste(bloecke, prog)\n    except Exception as e:\n        print(\"Fehler im Skript:\", e)\n\n\ndef _lade():\n    try:\n        with open(\"programm.json\") as f:\n            prog = json.load(f)\n    except (OSError, ValueError):\n        prog = {}\n    prog.setdefault(\"modes\", [])\n    prog.setdefault(\"melodies\", {})\n    MECH.update(prog.get(\"mech\", {}))\n    try:\n        with open(\"kalibrierung.json\") as f:\n            MECH.update(json.load(f))\n    except (OSError, ValueError):\n        pass\n    return prog\n\n\ndef _starte(prog, nr):\n    if nr < 0:\n        return []\n    return [asyncio.create_task(_skript(s, prog)) for s in prog[\"modes\"][nr]]\n\n\nclass _Taste:\n    # Entprellter Knopf nach Masse. lies() alle 10 ms aufrufen. Es meldet\n    # \"runter\" beim Druecken, \"lang\" nach LANG_MS Halten, \"kurz\" beim Loslassen\n    # eines kurzen Drucks. Prellen und Wackelkontakte bis LOS_MS zaehlen als\n    # ein einziger Druck.\n    def __init__(self, pin):\n        self.pin = pin\n        self.unten = False\n        self.n = 0\n        self.seit = 0\n        self.los = 0\n        self.lang = False\n\n    def lies(self):\n        tief = self.pin.value() == 0\n        if not self.unten:\n            self.n = self.n + 1 if tief else 0\n            if self.n >= 2:\n                self.unten = True\n                self.n = 0\n                self.seit = time.ticks_ms()\n                self.lang = False\n                return \"runter\"\n        elif tief:\n            self.n = 0\n            if not self.lang and time.ticks_diff(time.ticks_ms(), self.seit) >= LANG_MS:\n                self.lang = True\n                return \"lang\"\n        elif self.n == 0:\n            self.n = 1\n            self.los = time.ticks_ms()\n        elif time.ticks_diff(time.ticks_ms(), self.los) >= LOS_MS:\n            self.unten = False\n            self.n = 0\n            if not self.lang:\n                return \"kurz\"\n        return None\n\n\nasync def _haupt():\n    global _modus\n    _init()\n    prog = _lade()\n    stelle(0)\n    nase(0)\n    anzahl = len(prog[\"modes\"])\n    if not anzahl:\n        # Kein Programm: dreimal blinken.\n        for _ in range(3):\n            nase(1)\n            await asyncio.sleep_ms(150)\n            nase(0)\n            await asyncio.sleep_ms(150)\n    _modus = 0 if anzahl else -1\n    laufend = _starte(prog, _modus)\n    print(\"rentier\", VERSION, \"bereit\")\n    knopf = _Taste(_knopf)\n    steuer = _Taste(_steuer)\n    while True:\n        await asyncio.sleep_ms(10)\n        ziel = None\n        # Modus-Knopf: naechster Modus, nach dem letzten Aus.\n        if knopf.lies() == \"runter\":\n            ziel = _modus + 1\n            if ziel >= anzahl:\n                ziel = -1\n        # Steuerknopf: kurz druecken = stumm an/aus, lange halten = Aus.\n        # Im Aus schaltet kurzes Druecken wieder ein (Modus 1).\n        was = steuer.lies()\n        if was == \"lang\" and _modus >= 0:\n            ziel = -1\n        elif was == \"kurz\":\n            if _modus >= 0:\n                stumm(not _stumm)\n                print(\"stumm\" if _stumm else \"laut\")\n            elif anzahl:\n                ziel = 0\n        if ziel is not None and ziel != _modus:\n            for t in laufend:\n                t.cancel()\n            await asyncio.sleep_ms(20)\n            still()\n            nase(0)\n            if _modus < 0:\n                stumm(False)  # Einschalten: Ton ist wieder an\n            _modus = ziel\n            if _modus < 0:\n                _servo.duty_u16(0)  # Aus: Servo loslassen\n            else:\n                stelle(_winkel)  # Servo wieder halten, Stab bleibt wo er war\n            print(\"aus\" if _modus < 0 else \"modus %d\" % (_modus + 1))\n            laufend = _starte(prog, _modus)\n\n\ndef start():\n    try:\n        asyncio.run(_haupt())\n    finally:\n        if _piezo:\n            still()\n        asyncio.new_event_loop()\n";
+const FIRMWARE="# rentier-firmware 7\n# Versteckte Software fuer das Rentier (MicroPython, Raspberry Pi Pico 2).\n# Die Werkstatt (index.html) laedt diese Datei selbst auf den Pico und ersetzt\n# sie, sobald die erste Zeile nicht mehr zu ihrer eigenen Kopie passt.\nimport json\nimport time\nimport asyncio\nfrom machine import Pin, PWM\n\nVERSION = 7\n\nPIN_SERVO = 28\nPIN_NASE = 22\nPIN_PIEZO = 2\nPIN_KNOPF = 14   # Modus-Knopf: naechster Modus\nPIN_STEUER = 15  # Steuerknopf: kurz = stumm, lang = aus\n\nLANG_MS = 1000   # so lange halten zum Ausschalten\nLOS_MS = 60      # so lange muss ein Knopf offen sein, bis er als losgelassen gilt\n\n# Letzte Servo-Stellung im Flash, damit der Stab nach dem Einschalten sanft\n# von dort zur Mitte faehrt statt zu springen. Gespeichert wird, sobald der\n# Stab RUHE_MS stillsteht, damit der Flash nicht bei jeder Bewegung schreibt.\nSTAND_DATEI = \"stand.txt\"  # Pulsbreite in Mikrosekunden\nRUHE_MS = 500\nANLAUF_GRAD_S = 20         # mittlere Geschwindigkeit beim Anlauf, Grad pro Sekunde\nANLAUF_MAX_MS = 4000\n\n# Vorgaben. \"mech\" aus programm.json ueberschreibt sie, danach kalibrierung.json.\n# tempo: hoechstens so viele Grad pro Sekunde, beschl: Grad pro Sekunde^2 beim\n# Anfahren und Bremsen. Beides schuetzt das Rentier vor ruckartigen Bewegungen.\nMECH = {\"min\": -20, \"max\": 20, \"mitte_us\": 1500, \"us_pro_grad\": 10.5, \"richtung\": 1,\n        \"tempo\": 60, \"beschl\": 240}\n\n_servo = None\n_nase = None\n_piezo = None\n_knopf = None\n_steuer = None\n_stumm = False\n_summer = False  # True: aktiver Summer, bekommt nur kurze Pulse im Takt der Note\n_puls_us = 150   # Pulslaenge fuer den Summer: laenger = lauter, kuerzer = sauberere Tonhoehe\n_modus = -1  # laufender Modus ab 0, -1 bedeutet Aus\n_winkel = 0.0  # wo der Stab gerade ist\n_ziel = 0.0    # wohin er faehrt (setzen die Bloecke)\n_v = 0.0       # aktuelle Geschwindigkeit in Grad pro Sekunde\n_hell = 0.0\n_us = 0.0          # aktuelle Pulsbreite am Servo, 0 = unbekannt\n_us_seit = 0       # ticks_ms der letzten Aenderung\n_us_gemerkt = 0.0  # was in STAND_DATEI steht\n\n\ndef _init():\n    global _servo, _nase, _piezo, _knopf, _steuer\n    _servo = PWM(Pin(PIN_SERVO))\n    _servo.freq(50)\n    _nase = PWM(Pin(PIN_NASE))\n    _nase.freq(1000)\n    _nase.duty_u16(0)\n    _piezo = PWM(Pin(PIN_PIEZO))\n    _piezo.freq(440)\n    _piezo.duty_u16(0)\n    _knopf = Pin(PIN_KNOPF, Pin.IN, Pin.PULL_UP)\n    _steuer = Pin(PIN_STEUER, Pin.IN, Pin.PULL_UP)\n\n\ndef _grenze(w):\n    return max(MECH[\"min\"], min(MECH[\"max\"], w))\n\n\ndef stelle(w):\n    # Ziel fuer den Stab setzen. 0 = senkrecht, Minus = links. _stab() faehrt\n    # dann mit begrenzter Geschwindigkeit hin, das Skript wartet nicht darauf.\n    global _ziel\n    _ziel = _grenze(w)\n\n\ndef _halte(w):\n    # Stab sofort auf w festhalten, ohne Fahrt.\n    global _winkel, _ziel, _v\n    _winkel = _ziel = w\n    _v = 0.0\n    _puls(_us_von(w))\n\n\ndef _us_von(w):\n    return MECH[\"mitte_us\"] + MECH[\"richtung\"] * w * MECH[\"us_pro_grad\"]\n\n\nasync def _stab():\n    # Faehrt den Stab alle 20 ms ein Stueck zum Ziel: sanft anfahren, hoechstens\n    # MECH[\"tempo\"], rechtzeitig bremsen.\n    global _winkel, _v\n    t = time.ticks_ms()\n    while True:\n        await asyncio.sleep_ms(20)\n        jetzt = time.ticks_ms()\n        dt = min(0.1, time.ticks_diff(jetzt, t) / 1000)\n        t = jetzt\n        d = _ziel - _winkel\n        if d == 0 and _v == 0:\n            continue\n        a = MECH[\"beschl\"] * dt\n        # Hoechstes Tempo, aus dem der Stab mit Schritten von a bis zum Ziel\n        # noch zum Stehen kommt.\n        soll = min(MECH[\"tempo\"], a * ((0.25 + 2 * abs(d) / (a * dt)) ** 0.5 - 0.5)) if a > 0 else 0\n        if d < 0:\n            soll = -soll\n        _v += max(-a, min(a, soll - _v))\n        schritt = _v * dt\n        if (schritt > 0) == (d > 0) and abs(schritt) >= abs(d) or abs(d) < 0.05 and abs(_v) <= a:\n            _winkel = _ziel\n            _v = 0.0\n        else:\n            _winkel += schritt\n        _puls(_us_von(_winkel))\n\n\ndef _puls(us):\n    global _us, _us_seit\n    if us != _us:\n        _us = us\n        _us_seit = time.ticks_ms()\n    _servo.duty_ns(int(us * 1000))\n\n\ndef _lies_stand():\n    try:\n        with open(STAND_DATEI) as f:\n            us = float(f.read())\n        if 500 <= us <= 2500:\n            return us\n    except (OSError, ValueError):\n        pass\n    return None\n\n\ndef merke():\n    # Aktuelle Stellung sofort in den Flash schreiben. Die Werkstatt ruft das vor\n    # dem Uebertragen auf. Ein Stromausfall mitten im Schreiben laesst die alte\n    # Datei stehen, das Dateisystem des Pico ist dagegen geschuetzt.\n    global _us_gemerkt\n    if _us <= 0 or abs(_us - _us_gemerkt) < 1:\n        return\n    try:\n        with open(STAND_DATEI, \"w\") as f:\n            f.write(str(int(_us)))\n        _us_gemerkt = _us\n    except OSError:\n        pass\n\n\nasync def _merker():\n    while True:\n        await asyncio.sleep_ms(250)\n        if abs(_us - _us_gemerkt) >= 10 and time.ticks_diff(time.ticks_ms(), _us_seit) >= RUHE_MS:\n            merke()\n\n\nasync def _anlauf():\n    # Beim Einschalten weich von der gemerkten Stellung zur Mitte fahren,\n    # langsam anfahren und abbremsen, damit das Rentier nicht abfaellt.\n    global _us_gemerkt\n    start = _lies_stand()\n    ziel = MECH[\"mitte_us\"]\n    if start is not None:\n        _us_gemerkt = start\n        ms = min(ANLAUF_MAX_MS, abs(ziel - start) / (ANLAUF_GRAD_S * MECH[\"us_pro_grad\"]) * 1000)\n        t0 = time.ticks_ms()\n        while True:\n            d = time.ticks_diff(time.ticks_ms(), t0)\n            if d >= ms:\n                break\n            p = d / ms\n            _puls(start + (ziel - start) * p * p * (3 - 2 * p))\n            await asyncio.sleep_ms(20)\n    _halte(0)\n\n\ndef nase(p):\n    # Helligkeit 0..1, quadratisch, damit das Blenden gleichmaessig aussieht.\n    global _hell\n    _hell = max(0, min(1, p))\n    _nase.duty_u16(int(_hell * _hell * 65535))\n\n\ndef ton(hz):\n    if _stumm:\n        return\n    _piezo.freq(int(hz))\n    if _summer:\n        # Ein aktiver Summer hat seinen eigenen festen Ton. Kurze Pulse lassen ihn\n        # nur knacken, und das Knacken im Takt der Note ergibt die Tonhoehe.\n        _piezo.duty_ns(int(min(_puls_us * 1000, 5e8 / hz)))\n    else:\n        _piezo.duty_u16(32768)\n\n\ndef still():\n    _piezo.duty_u16(0)\n\n\ndef stumm(an):\n    # Stumm: Das Programm laeuft weiter, nur der Piezo bleibt still.\n    global _stumm\n    _stumm = an\n    if an:\n        still()\n\n\nasync def _bis(t0, ms):\n    rest = int(ms) - time.ticks_diff(time.ticks_ms(), t0)\n    if rest > 0:\n        await asyncio.sleep_ms(rest)\n\n\nasync def _fahre(lese, setze, ziel, sek):\n    start = lese()\n    ms = int(sek * 1000)\n    t0 = time.ticks_ms()\n    while True:\n        d = time.ticks_diff(time.ticks_ms(), t0)\n        if d >= ms:\n            break\n        setze(start + (ziel - start) * d / ms)\n        await asyncio.sleep_ms(20)\n    setze(ziel)\n\n\nasync def _melodie(m):\n    if not m:\n        return\n    noten = m[\"notes\"]\n    ms = 60000 / m[\"bpm\"] / 4\n    t0 = time.ticks_ms()\n    for i in range(0, len(noten), 3):\n        s = noten[i]\n        l = noten[i + 1]\n        await _bis(t0, s * ms)\n        ton(440 * 2 ** ((noten[i + 2] - 69) / 12))\n        try:\n            await _bis(t0, (s + l) * ms - min(30, l * ms * 0.2))\n        finally:\n            still()\n    await _bis(t0, m[\"len\"] * ms)\n\n\nasync def _liste(bloecke, prog):\n    for b in bloecke:\n        await _block(b, prog)\n\n\nasync def _block(b, prog):\n    t = b[\"t\"]\n    a = b.get(\"a\", {})\n    if t == \"goto\":\n        stelle(a[\"w\"])\n    elif t == \"move\":\n        stelle(_ziel + a[\"w\"])\n    elif t == \"glide\":\n        await _fahre(lambda: _ziel, stelle, _grenze(a[\"w\"]), a[\"s\"])\n    elif t == \"led_on\":\n        nase(1)\n    elif t == \"led_off\":\n        nase(0)\n    elif t == \"led_set\":\n        nase(a[\"p\"] / 100)\n    elif t == \"led_fade\":\n        await _fahre(lambda: _hell, nase, a[\"p\"] / 100, a[\"s\"])\n    elif t == \"play\":\n        await _melodie(prog[\"melodies\"].get(a[\"m\"]))\n    elif t == \"wait\":\n        await asyncio.sleep_ms(int(a[\"s\"] * 1000))\n    elif t == \"repeat\":\n        for _ in range(int(a[\"n\"])):\n            await _liste(b[\"body\"], prog)\n            await asyncio.sleep_ms(20)\n    elif t == \"forever\":\n        while True:\n            await _liste(b[\"body\"], prog)\n            await asyncio.sleep_ms(20)\n\n\nasync def _skript(bloecke, prog):\n    try:\n        await _liste(bloecke, prog)\n    except Exception as e:\n        print(\"Fehler im Skript:\", e)\n\n\ndef _lade():\n    global _summer, _puls_us\n    try:\n        with open(\"programm.json\") as f:\n            prog = json.load(f)\n    except (OSError, ValueError):\n        prog = {}\n    prog.setdefault(\"modes\", [])\n    prog.setdefault(\"melodies\", {})\n    MECH.update(prog.get(\"mech\", {}))\n    _summer = bool(prog.get(\"summer\", False))\n    _puls_us = max(10, min(1000, prog.get(\"puls_us\", 150)))\n    try:\n        with open(\"kalibrierung.json\") as f:\n            MECH.update(json.load(f))\n    except (OSError, ValueError):\n        pass\n    return prog\n\n\ndef _starte(prog, nr):\n    if nr < 0:\n        return []\n    return [asyncio.create_task(_skript(s, prog)) for s in prog[\"modes\"][nr]]\n\n\nclass _Taste:\n    # Entprellter Knopf nach Masse. lies() alle 10 ms aufrufen. Es meldet\n    # \"runter\" beim Druecken, \"lang\" nach LANG_MS Halten, \"kurz\" beim Loslassen\n    # eines kurzen Drucks. Prellen und Wackelkontakte bis LOS_MS zaehlen als\n    # ein einziger Druck.\n    def __init__(self, pin):\n        self.pin = pin\n        self.unten = False\n        self.n = 0\n        self.seit = 0\n        self.los = 0\n        self.lang = False\n\n    def lies(self):\n        tief = self.pin.value() == 0\n        if not self.unten:\n            self.n = self.n + 1 if tief else 0\n            if self.n >= 2:\n                self.unten = True\n                self.n = 0\n                self.seit = time.ticks_ms()\n                self.lang = False\n                return \"runter\"\n        elif tief:\n            self.n = 0\n            if not self.lang and time.ticks_diff(time.ticks_ms(), self.seit) >= LANG_MS:\n                self.lang = True\n                return \"lang\"\n        elif self.n == 0:\n            self.n = 1\n            self.los = time.ticks_ms()\n        elif time.ticks_diff(time.ticks_ms(), self.los) >= LOS_MS:\n            self.unten = False\n            self.n = 0\n            if not self.lang:\n                return \"kurz\"\n        return None\n\n\nasync def _haupt():\n    global _modus\n    _init()\n    prog = _lade()\n    nase(0)\n    await _anlauf()\n    asyncio.create_task(_stab())\n    asyncio.create_task(_merker())\n    anzahl = len(prog[\"modes\"])\n    if not anzahl:\n        # Kein Programm: dreimal blinken.\n        for _ in range(3):\n            nase(1)\n            await asyncio.sleep_ms(150)\n            nase(0)\n            await asyncio.sleep_ms(150)\n    _modus = 0 if anzahl else -1\n    laufend = _starte(prog, _modus)\n    print(\"rentier\", VERSION, \"bereit\")\n    knopf = _Taste(_knopf)\n    steuer = _Taste(_steuer)\n    while True:\n        await asyncio.sleep_ms(10)\n        ziel = None\n        # Modus-Knopf: naechster Modus, nach dem letzten Aus.\n        if knopf.lies() == \"runter\":\n            ziel = _modus + 1\n            if ziel >= anzahl:\n                ziel = -1\n        # Steuerknopf: kurz druecken = stumm an/aus, lange halten = Aus.\n        # Im Aus schaltet kurzes Druecken wieder ein (Modus 1).\n        was = steuer.lies()\n        if was == \"lang\" and _modus >= 0:\n            ziel = -1\n        elif was == \"kurz\":\n            if _modus >= 0:\n                stumm(not _stumm)\n                print(\"stumm\" if _stumm else \"laut\")\n            elif anzahl:\n                ziel = 0\n        if ziel is not None and ziel != _modus:\n            for t in laufend:\n                t.cancel()\n            await asyncio.sleep_ms(20)\n            still()\n            nase(0)\n            if _modus < 0:\n                stumm(False)  # Einschalten: Ton ist wieder an\n            _modus = ziel\n            _halte(_winkel)  # Fahrt beenden, Stab bleibt wo er war\n            if _modus < 0:\n                _servo.duty_u16(0)  # Aus: Servo loslassen\n            print(\"aus\" if _modus < 0 else \"modus %d\" % (_modus + 1))\n            laufend = _starte(prog, _modus)\n\n\ndef start():\n    try:\n        asyncio.run(_haupt())\n    finally:\n        if _piezo:\n            still()\n        asyncio.new_event_loop()\n";
 const FW_TAG=FIRMWARE.split('\n')[0];
 const MAINPY='import rentier\nrentier.start()\n';
+// Das unterbrochene rentier.py schreibt seine letzte Servo-Stellung, damit es nach dem Neustart sanft anläuft.
+const MERKE_PY="try:\n import rentier\n rentier.merke()\nexcept Exception:\n pass";
 function exportProgram(){
   const used=new Set();
   const blk=b=>{ const o={t:b.t,a:b.a}; if(b.t==='play') used.add(b.a.m); if(b.body) o.body=b.body.map(blk); return o; };
   const modes=project.modes.map(md=>md.scripts.filter(s=>s.blocks[0].t==='start').map(s=>s.blocks.slice(1).map(blk)));
   const melodies={};
   project.melodies.forEach(m=>{ if(used.has(m.id)) melodies[m.id]={bpm:m.bpm,len:melLen(m),notes:m.notes.slice().sort((a,b)=>a.s-b.s).flatMap(n=>[n.s,n.l,n.n])}; });
-  return {v:2,mech:{min:MECH.min,max:MECH.max,mitte_us:MECH.mitte_us,us_pro_grad:MECH.us_pro_grad,richtung:MECH.richtung},melodies,modes};
+  return {v:2,mech:{min:MECH.min,max:MECH.max,mitte_us:MECH.mitte_us,us_pro_grad:MECH.us_pro_grad,richtung:MECH.richtung,tempo:MECH.tempo,beschl:MECH.beschl},summer:TON.summer,puls_us:TON.puls_us,melodies,modes};
 }
 const fail=(code,detail)=>Object.assign(new Error(code),{code,detail});
 const SENDMSG={
@@ -1028,6 +1093,7 @@ async function sendToPico(){
   try{
     pico=await openPico();
     const have=(await pico.exec("try:\n print(open('rentier.py').readline().strip())\nexcept OSError:\n print('-')")).trim();
+    await pico.exec(MERKE_PY);
     const files=[];
     if(have!==FW_TAG){ files.push(['rentier.py',FIRMWARE]); files.push(['main.py',MAINPY]); }
     files.push(['programm.json',JSON.stringify(exportProgram())]);
@@ -1085,7 +1151,13 @@ async function calConnect(){
     const txt=(await calPico.exec("try:\n print(open('kalibrierung.json').read())\nexcept OSError:\n print('')")).trim();
     try{ calFile=txt?JSON.parse(txt):{}; }catch(e){ calFile={}; }
     CAL_KEYS.forEach(k=>{ if(typeof calFile[k]==='number') cal[k]=calFile[k]; });
-    await calPico.exec("from machine import Pin,PWM\n_k=PWM(Pin("+SERVO_PIN+"))\n_k.freq(50)\ndef s(us):\n _k.duty_ns(int(us*1000))");
+    await calPico.exec(MERKE_PY);
+    // s(us) fährt weich wie der Anlauf in rentier.py (im Mittel 20° pro Sekunde), w() schreibt die Stellung für den Neustart.
+    await calPico.exec("from machine import Pin,PWM\nimport time\n_k=PWM(Pin("+SERVO_PIN+"))\n_k.freq(50)\ntry:\n _u=float(open('stand.txt').read())\nexcept Exception:\n _u=0\n"
+      +"def s(us):\n global _u\n a=_u if 500<=_u<=2500 else us\n ms=min(4000,abs(us-a)/"+(20*(calFile.us_pro_grad||MECH.us_pro_grad))+"*1000)\n t0=time.ticks_ms()\n"
+      +" while True:\n  d=time.ticks_diff(time.ticks_ms(),t0)\n  if d>=ms: break\n  p=d/ms\n  _k.duty_ns(int((a+(us-a)*p*p*(3-2*p))*1000))\n  time.sleep_ms(20)\n"
+      +" _k.duty_ns(int(us*1000))\n _u=us\n w()\n"
+      +"def w():\n if _u:\n  f=open('stand.txt','w')\n  f.write(str(int(_u)))\n  f.close()");
     calShow(); calEl.set.disabled=false; $('calConnect').hidden=true;
     calEl.msg.textContent=txt?'Verbunden. Gespeicherte Werte dieses Pico geladen.':'Verbunden. Noch keine eigenen Werte auf diesem Pico.';
     calGo(0);
@@ -1100,6 +1172,7 @@ async function calClose(){
   if(!calPico) return;
   const p=calPico; calPico=null;
   const msg=$('sendMsg'); msg.textContent='Starte Rentier neu …';
+  try{ await p.exec('w()'); }catch(e){}
   try{ await p.reboot(); msg.textContent=''; }catch(e){ msg.textContent=''; }
   finally{ await p.close(); picoBusy=false; }
 }
@@ -1118,7 +1191,8 @@ $('calSwing').addEventListener('click',async()=>{
   for(let r=0;r<2;r++){ for(let w=0;w<=cal.max;w+=step) us.push(calUs(w)); for(let w=cal.max;w>=cal.min;w-=step) us.push(calUs(w)); for(let w=cal.min;w<=0;w+=step) us.push(calUs(w)); }
   us.push(calUs(0));
   $('calSwing').disabled=true;
-  try{ await calPico.exec("import time\nfor u in ("+us.join(',')+"):\n s(u)\n time.sleep_ms(20)",us.length*25+3000); }
+  // Erst weich zum Startpunkt, dann der Schwenk im bisherigen Tempo.
+  try{ await calPico.exec("import time\ns("+us[0]+")\nfor u in ("+us.join(',')+"):\n _k.duty_ns(u*1000)\n time.sleep_ms(20)\n_u="+us[us.length-1]+"\nw()",us.length*25+7000); }
   catch(e){ calLost(e); }
   finally{ $('calSwing').disabled=false; }
 });
@@ -1149,6 +1223,7 @@ function start(data){
   project=(data&&data.project&&sanitize(data.project))||load()||defaults();
   melCur=project.melodies[0].id;
   setSound(false); renderTabs(); renderPalette(); renderWS(); restart(); requestAnimationFrame(draw);
+  welcomeMaybe();
 }
 const hot=window.claude&&window.claude.hot;
 if(hot&&hot.snapshot) hot.snapshot(()=>({project,cur}));
